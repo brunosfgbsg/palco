@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 17;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 18;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -24,7 +24,8 @@ const LONG_PRESS_MS = 500;
 
 // ---------- Estado ----------
 
-const state = { version: 3, pads: [], setlists: [], masterVolume: 1, played: [] };
+const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSize: 0, played: [] };
+const PAD_SIZES = [1, 1.25, 1.5, 1.75, 2]; // tamanho dos pads: do atual até ao dobro
 
 const ui = {
   view: null,              // id da setlist aberta
@@ -113,6 +114,7 @@ async function loadLibrary() {
     state.pads = data.pads || [];
     state.setlists = data.setlists || [];
     state.masterVolume = data.masterVolume ?? 1;
+    state.padSize = clamp(Number(data.padSize) || 0, 0, PAD_SIZES.length - 1);
     // Versão 1 usava 2 s de fade-out por omissão; passa para 5 s.
     if (!data.version || data.version < 2) {
       for (const p of state.pads) if (p.fadeOut === 2) p.fadeOut = DEFAULT_FADE;
@@ -989,6 +991,19 @@ function clearSetlist(sid) {
 // Interface
 // =====================================================================
 
+function applyPadSize() {
+  const i = clamp(Number(state.padSize) || 0, 0, PAD_SIZES.length - 1);
+  document.documentElement.style.setProperty('--ps', PAD_SIZES[i]);
+  $('#size-minus').disabled = i === 0;
+  $('#size-plus').disabled = i === PAD_SIZES.length - 1;
+}
+
+function changePadSize(delta) {
+  state.padSize = clamp((Number(state.padSize) || 0) + delta, 0, PAD_SIZES.length - 1);
+  applyPadSize();
+  save();
+}
+
 function render() {
   if (ui.dragging) return; // não reconstruir a página a meio de um arrasto
   if (!setlistById(ui.view)) ui.view = state.setlists[0]?.id;
@@ -1631,6 +1646,9 @@ function wire() {
   const master = $('#master');
   master.value = Math.round(state.masterVolume * 100);
   master.addEventListener('input', () => setMasterVolume(Number(master.value) / 100));
+  $('#size-minus').addEventListener('click', () => changePadSize(-1));
+  $('#size-plus').addEventListener('click', () => changePadSize(1));
+  applyPadSize();
   $('#btn-reorder').addEventListener('click', toggleReorder);
   $('#btn-menu').addEventListener('click', openMenu);
   $('#btn-update').addEventListener('click', () => {

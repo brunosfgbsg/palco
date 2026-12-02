@@ -706,3 +706,19 @@ html.ios-standalone .topbar { padding-top: 10px; }
 }
 .fx-row .step:active { filter: brightness(1.4); }
 .fx-row .grow input[type=range] { min-width: 40px; }
+
+/* ---------- Tamanho dos pads (−/+): de 1× a 2× ---------- */
+:root { --ps: 1; }
+.grid { grid-template-columns: repeat(auto-fill, minmax(calc(170px * var(--ps)), 1fr)); }
+.pad, .pad-add { min-height: calc(118px * var(--ps)); }
+.pad { padding: calc(12px * var(--ps)); border-radius: calc(14px * var(--ps)); }
+.pad-name { font-size: calc(16px * var(--ps)); }
+.pad-meta .time { font-size: calc(15px * var(--ps)); }
+.pad-num { min-width: calc(24px * var(--ps)); height: calc(22px * var(--ps)); line-height: calc(22px * var(--ps)); font-size: calc(12px * var(--ps)); }
+.pad .bar { height: calc(5px * var(--ps)); }
+.pad-add svg { width: calc(46px * var(--ps)); height: calc(46px * var(--ps)); }
+.pad.playing::after { border-radius: calc(14px * var(--ps) - 3px); }
+.sizer { display: flex; align-items: center; gap: 4px; }
+.btn.sz { min-width: 40px; padding: 6px 10px; font-size: 20px; line-height: 1; }
+.btn.sz:disabled { opacity: .35; cursor: default; }
+.sz-icon { color: var(--muted); font-size: 16px; }
