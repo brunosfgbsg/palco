@@ -775,3 +775,14 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 /* Atualizar bloqueado enquanto algo toca; Substituir bloqueado no pad a tocar */
 .btn.update.blocked { animation: none; filter: grayscale(.6) brightness(.8); }
 #editor .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Pads pequenos (até 50%): o texto nunca fica ilegível */
+.pad-name { font-size: max(11px, calc(16px * var(--ps))); }
+.pad-meta .time { font-size: max(11px, calc(15px * var(--ps))); }
+.pad-num { font-size: max(10px, calc(12px * var(--ps))); min-width: max(18px, calc(24px * var(--ps))); height: max(16px, calc(22px * var(--ps))); line-height: max(16px, calc(22px * var(--ps))); }
+.pad { padding: max(6px, calc(12px * var(--ps))); gap: max(4px, calc(8px * var(--ps))); }
+.grid { gap: max(6px, calc(12px * var(--ps))); }
+.pad-add svg { width: max(22px, calc(46px * var(--ps))); height: max(22px, calc(46px * var(--ps))); }
+.toast { bottom: 110px; }
+.toast { width: max-content; max-width: min(92vw, 560px); text-align: center; }
+#btn-reorder { white-space: nowrap; }

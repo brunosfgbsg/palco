@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 25;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.25';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 26;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.26';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -25,8 +25,10 @@ const LONG_PRESS_MS = 500;
 
 // ---------- Estado ----------
 
-const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSize: 0, played: [] };
-const PAD_SIZES = [1, 1.25, 1.5, 1.75, 2]; // tamanho dos pads: do atual até ao dobro
+const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSizeIdx: 3, played: [] };
+// Tamanho dos pads: 3 passos mais pequenos (até 50%), o normal (1) e 4 maiores (até ao dobro).
+const PAD_SIZES = [0.5, 0.67, 0.83, 1, 1.25, 1.5, 1.75, 2];
+const PAD_SIZE_NORMAL = 3;
 
 const ui = {
   view: null,              // id da setlist aberta
@@ -71,6 +73,9 @@ let toastTimer = null;
 function toast(msg, ms = 2600) {
   const t = $('#toast');
   t.textContent = msg;
+  // sempre acima da barra de baixo (que no iPhone na vertical ocupa duas linhas)
+  const bar = document.querySelector('.transport');
+  if (bar) t.style.bottom = (bar.getBoundingClientRect().height + 12) + 'px';
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);
@@ -115,7 +120,10 @@ async function loadLibrary() {
     state.pads = data.pads || [];
     state.setlists = data.setlists || [];
     state.masterVolume = data.masterVolume ?? 1;
-    state.padSize = clamp(Number(data.padSize) || 0, 0, PAD_SIZES.length - 1);
+    // versões anteriores guardavam "padSize" (0 = normal … 4 = dobro)
+    state.padSizeIdx = data.padSizeIdx != null ? Number(data.padSizeIdx)
+      : PAD_SIZE_NORMAL + (Number(data.padSize) || 0);
+    state.padSizeIdx = clamp(state.padSizeIdx, 0, PAD_SIZES.length - 1);
     // Versão 1 usava 2 s de fade-out por omissão; passa para 5 s.
     if (!data.version || data.version < 2) {
       for (const p of state.pads) if (p.fadeOut === 2) p.fadeOut = DEFAULT_FADE;
@@ -1059,14 +1067,14 @@ async function clearSetlist(sid) {
 // =====================================================================
 
 function applyPadSize() {
-  const i = clamp(Number(state.padSize) || 0, 0, PAD_SIZES.length - 1);
+  const i = clamp(Number(state.padSizeIdx ?? PAD_SIZE_NORMAL), 0, PAD_SIZES.length - 1);
   document.documentElement.style.setProperty('--ps', PAD_SIZES[i]);
   $('#size-minus').disabled = i === 0;
   $('#size-plus').disabled = i === PAD_SIZES.length - 1;
 }
 
 function changePadSize(delta) {
-  state.padSize = clamp((Number(state.padSize) || 0) + delta, 0, PAD_SIZES.length - 1);
+  state.padSizeIdx = clamp(Number(state.padSizeIdx ?? PAD_SIZE_NORMAL) + delta, 0, PAD_SIZES.length - 1);
   applyPadSize();
   save();
 }
@@ -1084,8 +1092,10 @@ function render() {
   $('#t-fade').classList.toggle('on', !!cv && !!cv.stopping);
   renderTabs();
   renderSetlist(currentSetlist());
-  const rep = $('#editor [data-ed="replace"]');
-  if (rep) rep.disabled = audio.voices.has(ui.editingPadId);
+  // Botões que não podem ser usados no pad que está a tocar
+  const busy = audio.voices.has(ui.editingPadId);
+  document.querySelectorAll('#editor [data-ed="replace"], #editor [data-ed="remove"], #editor [data-ed="deleteall"]')
+    .forEach((b) => { b.disabled = busy; });
   $('#btn-update').classList.toggle('blocked', !!cv);
   updateTimeline();
   startTicker();
@@ -1545,8 +1555,10 @@ function openEditor(padId, ctx) {
           <button type="button" class="btn" data-ed="addto">Copiar para setlist…</button>
         </div>
         <div class="row-btns">
-          <button type="button" class="btn danger" data-ed="remove">${inSeveral ? 'Remover desta setlist' : 'Apagar pad'}</button>
-          ${inSeveral ? '<button type="button" class="btn danger" data-ed="deleteall">Apagar de todas</button>' : ''}
+          <button type="button" class="btn danger" data-ed="remove" ${audio.voices.has(pad.id) ? 'disabled' : ''}
+            title="Não disponível enquanto este pad está a tocar">${inSeveral ? 'Remover desta setlist' : 'Apagar pad'}</button>
+          ${inSeveral ? `<button type="button" class="btn danger" data-ed="deleteall" ${audio.voices.has(pad.id) ? 'disabled' : ''}
+            title="Não disponível enquanto este pad está a tocar">Apagar de todas</button>` : ''}
         </div>
       </div>
     </form>`;
@@ -1649,9 +1661,11 @@ function openEditor(padId, ctx) {
         pickSetlist('Copiar para setlist (o mesmo pad — alterações valem em todas):', ctx.sid, (t) => { addToSetlist(t.id, pad.id); openEditor(pad.id, ctx); });
         break;
       case 'remove':
+        if (audio.voices.has(pad.id)) { toast('Para apagar este pad, primeiro pára a música.'); break; }
         removeItem(ctx.sid, ctx.itemId).then((ok) => { if (ok) d.close(); });
         break;
       case 'deleteall':
+        if (audio.voices.has(pad.id)) { toast('Para apagar este pad, primeiro pára a música.'); break; }
         deletePadEverywhere(pad.id).then((ok) => { if (ok) d.close(); });
         break;
     }

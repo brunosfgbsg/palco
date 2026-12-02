@@ -55,11 +55,12 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
   - Substituir música (indisponível enquanto o pad toca) · Mover para setlist (a lista inclui sempre “＋ Nova setlist”: com música a tocar é criada com nome automático; sem música, a app pergunta o nome). Ao mover o pad que está a tocar, a setlist de destino passa a ser a ativa e a luz do separador acompanha-o; mover outro pad não muda a setlist ativa · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
-  - Remover desta setlist / Apagar pad (ver abaixo).
+  - Remover desta setlist / Apagar pad (ver abaixo) — indisponíveis enquanto o pad toca.
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
   manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar) — também os separadores das setlists, para mudar
   a ordem das setlists. A música que está a tocar não é afetada.
-- **− ▦ +** (ao lado do volume): tamanho dos pads, em 5 passos, do tamanho normal até ao dobro. Fica guardado.
+- **− ▦ +** (ao lado do volume): tamanho dos pads — 3 passos mais pequenos (até 50%, para ecrãs pequenos), o normal e
+  4 maiores (até ao dobro). Fica guardado.
 - **⋯**: verificar atualizações, cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
 ## Músicas e espaço
