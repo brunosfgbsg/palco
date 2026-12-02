@@ -16,12 +16,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Palco</div>
+    <div class="brand">Palco <span id="app-version" class="ver"></span></div>
     <div class="edit-badge">✎ MODO EDIÇÃO</div>
     <nav id="tabs" class="tabs"></nav>
     <div class="actions">
       <label class="vol" title="Volume geral">🔊<input id="master" type="range" min="0" max="100" value="100"></label>
       <button id="btn-reorder" class="btn" title="Modo Editar: toque edita, arrastar muda a ordem">✎ Editar</button>
+      <button id="btn-update" class="btn update" hidden title="Há uma versão nova da app">⟳ Atualizar</button>
       <button id="btn-menu" class="btn" title="Mais opções">⋯</button>
     </div>
   </header>

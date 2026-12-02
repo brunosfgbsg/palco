@@ -10,6 +10,8 @@
 
 // ---------- Constantes ----------
 
+const APP_VERSION = 13;        // aumentar junto com CACHE em sw.js a cada versão publicada
+
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
   blue: '#0090ff', indigo: '#3e63dd', purple: '#8e4ec6', pink: '#d6409f', gray: '#6f6e77',
@@ -1505,7 +1507,7 @@ async function openMenu() {
   const files = new Map();
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
-  let info = `${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
+  let info = `Palco versão ${APP_VERSION}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
   try {
     const est = await navigator.storage?.estimate?.();
     const persisted = await navigator.storage?.persisted?.();
@@ -1549,6 +1551,10 @@ function wire() {
   master.addEventListener('input', () => setMasterVolume(Number(master.value) / 100));
   $('#btn-reorder').addEventListener('click', toggleReorder);
   $('#btn-menu').addEventListener('click', openMenu);
+  $('#btn-update').addEventListener('click', () => {
+    if (currentVoice() && !confirm('Está uma música a tocar. Atualizar agora interrompe-a. Continuar?')) return;
+    location.reload();
+  });
 
   // Barra inferior
   $('#t-play').addEventListener('click', transportPlay);
@@ -1644,6 +1650,31 @@ function wire() {
 // Arranque
 // =====================================================================
 
+// ---------- Atualizações ----------
+
+let swReg = null;
+
+/**
+ * Regista o service worker e procura versões novas (ao abrir e sempre que a app
+ * volta a ficar visível). Quando uma versão nova fica instalada, aparece o botão
+ * verde "Atualizar" na barra de cima — não interrompe o que está a tocar.
+ */
+function setupUpdates() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => { swReg = reg; reg.update().catch(() => {}); })
+    .catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // primeira instalação: nada a atualizar
+    $('#btn-update').hidden = false;
+    toast('Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && swReg) swReg.update().catch(() => {});
+  });
+}
+
 async function init() {
   if (window.navigator.standalone) document.documentElement.classList.add('ios-standalone');
   try {
@@ -1657,9 +1688,8 @@ async function init() {
   }
   wire();
   render();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  $('#app-version').textContent = 'v' + APP_VERSION;
+  setupUpdates();
 }
 
 init();

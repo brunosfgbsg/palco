@@ -643,3 +643,9 @@ body.reordering .tab.live.active::after { background: var(--text); }
 }
 html.ios-standalone body { padding-top: max(env(safe-area-inset-top), 28px); background: var(--panel); }
 html.ios-standalone .topbar { padding-top: 12px; }
+
+/* ---------- Versão e atualização ---------- */
+.ver { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.btn.update { background: var(--green); border-color: var(--green); color: #052b13; animation: pulse 1.4s ease-in-out infinite alternate; }
+.btn.update[hidden] { display: none; }
+@keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.25); } }

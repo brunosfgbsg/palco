@@ -1,9 +1,11 @@
 // Service worker: guarda a app em cache para funcionar sem internet.
-// Estratégia "stale-while-revalidate": responde logo com a cópia guardada
-// e, se houver rede, atualiza-a em segundo plano (a nova versão aparece
-// na abertura seguinte). As músicas não passam por aqui: estão no IndexedDB.
+// Responde logo com a cópia guardada e, se houver rede, atualiza-a em segundo plano.
+// Quando há uma versão nova (este ficheiro muda), instala-a por completo e a app
+// mostra o botão "Atualizar". As músicas não passam por aqui: estão no IndexedDB.
+//
+// AO PUBLICAR UMA VERSÃO NOVA: aumentar o número aqui E em APP_VERSION (app.js).
 
-const CACHE = 'palco-v12';
+const CACHE = 'palco-v13';
 const ASSETS = [
   './',
   './index.html',
@@ -16,7 +18,9 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+  // cache: 'reload' — ir sempre buscar a versão nova ao servidor, nunca à cache HTTP do browser
+  event.waitUntil(caches.open(CACHE).then((cache) =>
+    cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -37,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(req, { ignoreSearch: true });
-    const network = fetch(req)
+    const network = fetch(req, { cache: 'no-cache' })
       .then((resp) => {
         if (resp && resp.ok) cache.put(req, resp.clone());
         return resp;
