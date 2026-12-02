@@ -61,7 +61,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   a ordem das setlists. A música que está a tocar não é afetada.
 - **− ▦ +** (ao lado do volume): tamanho dos pads — 3 passos mais pequenos (até 50%, para ecrãs pequenos), o normal e
   4 maiores (até ao dobro). Fica guardado.
-- **⋯**: verificar atualizações, **motor da velocidade** (automático / Palco / browser — ver Notas), cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
+- **⋯**: verificar atualizações, cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
 ## Músicas e espaço
 - Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).
@@ -71,9 +71,9 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Substituir música** mantém definições e setlists; se o pad estiver a tocar, a nova entra no próximo arranque.
 
 ## Notas
-- **Motor da velocidade**: no iPad (Safari), mudar a velocidade “à maneira do browser” provoca falhas. Por isso, em
-  modo automático, nos aparelhos Apple o Palco acelera/abranda a música e corrige ele próprio o tom (processador do
-  Palco); noutros browsers usa o do browser. Em ⋯ podes forçar um ou outro para comparar.
+- **Velocidade no iPad**: mudar a velocidade *com a música a tocar* provoca pequenas falhas no Safari (limitação do
+  browser). Com a velocidade já definida, a música toca limpa. Conselho: acertar a velocidade no editor antes de tocar
+  o pad.
 - No iPad: as músicas ficam dentro da app instalada (não no Safari normal); a app mantém o ecrã ligado;
   se mudares de app ou bloqueares o iPad, o som pára. Se não houver som, verifica o modo silencioso.
 - **App Música**: uma web app não tem acesso à biblioteca da app Música. Músicas compradas no iTunes (sem DRM)

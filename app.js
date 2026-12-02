@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 28;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.28';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 30;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.30';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -120,7 +120,6 @@ async function loadLibrary() {
     state.pads = data.pads || [];
     state.setlists = data.setlists || [];
     state.masterVolume = data.masterVolume ?? 1;
-    state.speedEngine = data.speedEngine || 'auto';
     // versões anteriores guardavam "padSize" (0 = normal … 4 = dobro)
     state.padSizeIdx = data.padSizeIdx != null ? Number(data.padSizeIdx)
       : PAD_SIZE_NORMAL + (Number(data.padSize) || 0);
@@ -697,18 +696,8 @@ async function setupPitch() {
 }
 
 /** Tom: em meios-tons, sem mudar a velocidade. */
-/**
- * Motor da velocidade:
- *  - 'browser': o browser muda o andamento mantendo o tom (preservesPitch). Bom no Chrome.
- *  - 'palco':   o browser só acelera/abranda (como um gira-discos, sem manter o tom) e o
- *               processador de tom do Palco corrige o tom. Evita as falhas do Safari (iPad).
- *  - 'auto':    'palco' nos aparelhos Apple (Safari/iPad), 'browser' nos outros.
- */
-function speedEngine() {
-  const pref = state.speedEngine || 'auto';
-  const wanted = pref === 'auto' ? (/^Apple/.test(navigator.vendor || '') ? 'palco' : 'browser') : pref;
-  return wanted === 'palco' && audio.pitchStatus === 'ativo' ? 'palco' : 'browser';
-}
+/** A velocidade usa sempre o motor do browser (preservesPitch). */
+function speedEngine() { return 'browser'; }
 
 /** Tom (meios-tons) a aplicar no processador: o do pad + a correção da velocidade, se for o caso. */
 function effectiveSemitones(v, pad) {
@@ -1770,13 +1759,6 @@ async function openMenu() {
   } catch {}
   showSheet(info, [
     { label: `Verificar atualizações (tens a v${APP_LABEL})`, fn: () => checkForUpdate(true) },
-    { label: `Motor da velocidade: ${({ auto: 'automático', palco: 'Palco', browser: 'browser' })[state.speedEngine || 'auto']} (a usar: ${speedEngine() === 'palco' ? 'Palco' : 'browser'}) — mudar`, fn: () => {
-      const order = ['auto', 'palco', 'browser'];
-      state.speedEngine = order[(order.indexOf(state.speedEngine || 'auto') + 1) % order.length];
-      save();
-      for (const v of audio.voices.values()) applySpeed(v, padById(v.padId));
-      toast(`Motor da velocidade: ${({ auto: 'automático', palco: 'Palco', browser: 'browser' })[state.speedEngine]}.`);
-    } },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
     { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
   ]);
