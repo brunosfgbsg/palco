@@ -632,7 +632,7 @@ body.reordering .tab.live.active::after { background: var(--text); }
 .row-btns { margin-top: 14px; gap: 10px; }
 .row-btns .spacer { flex: 1; }
 
-#editor { width: min(600px, 94vw); }
+#editor { width: min(660px, 96vw); }
 
 /* ---------- iPad: afastar a barra de cima da barra de estado ---------- */
 /* Na app instalada (ecrã principal), o conteúdo começa por baixo da barra de estado
@@ -688,3 +688,21 @@ html.ios-standalone .topbar { padding-top: 10px; }
 .fx-row .grow input[type=range] { flex: 1; min-width: 0; }
 .fx-row .grow output { width: 40px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .fx-row .lbl { color: var(--text); white-space: nowrap; }
+
+/* Botões − / + da velocidade e do tom */
+.fx-row { grid-template-columns: 1fr 1fr 30px; gap: 12px; }
+.fx-row .grow { gap: 5px; }
+.fx-row .grow output { width: 38px; order: 5; }
+.fx-row .step {
+  flex: none;
+  width: 30px; height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #2e2e37;
+  color: var(--text);
+  font: 700 18px/1 -apple-system, system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.fx-row .step:active { filter: brightness(1.4); }
+.fx-row .grow input[type=range] { min-width: 40px; }

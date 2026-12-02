@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 16;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 17;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1352,8 +1352,10 @@ function openEditor(padId, ctx) {
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
         <div class="field fx-row">
-          <span class="inline grow"><span class="lbl">Velocidade</span>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}</span>
-          <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus === 'ativo' ? '' : ' ⚠︎'}</span>${range('pitch', -12, 12, 1, pad.pitch || 0)}</span>
+          <span class="inline grow"><span class="lbl">Velocidade</span>
+            <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
+          <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus === 'ativo' ? '' : ' ⚠︎'}</span>
+            <button type="button" class="step" data-ed="pit-" title="−½ tom">−</button>${range('pitch', -12, 12, 1, pad.pitch || 0)}<button type="button" class="step" data-ed="pit+" title="+½ tom">+</button></span>
           <button type="button" class="mini" data-ed="resetfx" title="Repor velocidade 100% e tom 0">↺</button>
         </div>
         <div class="field auto-row">
@@ -1432,7 +1434,23 @@ function openEditor(padId, ctx) {
     if (!b) return;
     const s = setlistById(ctx.sid);
     const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
+    const stepFx = (kind, delta) => {
+      if (kind === 'speed') {
+        pad.speed = clamp(Math.round((pad.speed || 1) * 100) + delta, 50, 150) / 100;
+        form.elements.speed.value = Math.round(pad.speed * 100);
+        applySpeed(live(), pad);
+      } else {
+        pad.pitch = clamp((Number(pad.pitch) || 0) + delta, -12, 12);
+        form.elements.pitch.value = pad.pitch;
+        applyPitch(live(), pad);
+      }
+      outputs(); save(); render();
+    };
     switch (b.dataset.ed) {
+      case 'spd-': stepFx('speed', -2); break;
+      case 'spd+': stepFx('speed', 2); break;
+      case 'pit-': stepFx('pitch', -1); break;
+      case 'pit+': stepFx('pitch', 1); break;
       case 'resetfx':
         pad.speed = 1; pad.pitch = 0;
         form.elements.speed.value = 100; form.elements.pitch.value = 0;

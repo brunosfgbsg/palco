@@ -51,7 +51,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Toque longo** num pad (ou clique direito no Mac): editor, num só ecrã (sem scroll).
   - Nome, cor (uma linha), volume.
   - **Velocidade** (50–150 %, mantém o tom) e **Tom** (−12 a +12 meios-tons, mantém a velocidade) — na mesma linha,
-    mudam logo, mesmo a tocar; ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
+    mudam logo, mesmo a tocar; botões − / + (velocidade ±2 %, tom ±½ tom); ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
   - Substituir música · Mover para setlist · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
