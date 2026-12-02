@@ -9,6 +9,7 @@ velocidade em tempo real e auto-play. Funciona offline depois de instalada.
 | `index.html` | Estrutura da página |
 | `styles.css` | Aspeto (tema escuro, pensado para palco) |
 | `app.js` | Toda a lógica: áudio, pads, setlists, armazenamento |
+| `pitch-worklet.js` | Processador de áudio que muda o tom |
 | `sw.js` | Service worker — guarda a app para funcionar sem internet |
 | `manifest.webmanifest` + `icons/` | Nome e ícone quando instalada |
 
@@ -49,7 +50,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   (padrão 2 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO” e, durante a espera, a contagem.
 - **Toque longo** num pad (ou clique direito no Mac): editor, num só ecrã (sem scroll).
   - Nome, cor (uma linha), volume.
-  - **Velocidade** (50–150 %, mantém o tom) — muda logo, mesmo a tocar; ↺ repõe 100 %.
+  - **Velocidade** (50–150 %, mantém o tom) e **Tom** (−12 a +12 meios-tons, mantém a velocidade) — na mesma linha,
+    mudam logo, mesmo a tocar; ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
   - Substituir música · Mover para setlist · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).

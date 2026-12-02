@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 15;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 16;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -131,6 +131,7 @@ async function loadLibrary() {
 function normalize() {
   for (const p of state.pads) {
     if (p.speed == null) p.speed = 1;
+    if (p.pitch == null) p.pitch = 0;
     if (p.autoPlay == null) p.autoPlay = false;
     if (p.autoGap == null || (!p.autoPlay && p.autoGap === 0)) p.autoGap = 2; // intervalo padrão: 2 s
   }
@@ -177,7 +178,7 @@ function makePad(name, fileId, duration, sourceName = '', fileSize = 0) {
     id: uid(), name, fileId, duration, sourceName, fileSize,
     color: DEFAULT_COLOR,
     volume: 1, startTime: 0, loop: false, fadeIn: 0, fadeOut: DEFAULT_FADE,
-    speed: 1, autoPlay: false, autoGap: 2,
+    speed: 1, pitch: 0, autoPlay: false, autoGap: 2,
   };
 }
 
@@ -477,10 +478,11 @@ async function cleanupOrphans() {
 const audio = {
   ctx: null,
   master: null,
-  pool: [],               // { el, source, gain, voice, primed }
+  pool: [],               // { el, source, pitch, gain, voice, primed }
   voices: new Map(),      // padId -> voice (no máximo uma)
   unlocked: false,
   silent: null,
+  pitchStatus: 'por iniciar', // 'ativo' | 'indisponível: …'
 };
 
 /** WAV de silêncio, usado para "desbloquear" os elementos <audio> no iOS. */
@@ -529,10 +531,11 @@ function unlockAudio(e) {
     gain.gain.value = 0;
     source.connect(gain);
     gain.connect(audio.master);
-    audio.pool.push({ el, source, gain, voice: null, primed: false });
+    audio.pool.push({ el, source, pitch: null, gain, voice: null, primed: false });
   }
   primeSlots();
   audio.ctx.resume().catch(() => {});
+  setupPitch();
   requestWakeLock();
 }
 
@@ -612,6 +615,43 @@ function ramp(param, target, duration) {
   }
 }
 
+/**
+ * Tom: carrega o pitch shifter (pitch-worklet.js; se falhar, a mesma lógica via blob)
+ * e insere-o entre cada <audio> e o seu volume.
+ */
+async function setupPitch() {
+  try {
+    if (!audio.ctx.audioWorklet) throw new Error('AudioWorklet não suportado');
+    try {
+      await audio.ctx.audioWorklet.addModule('pitch-worklet.js');
+    } catch {
+      const code = await (await fetch('pitch-worklet.js')).text();
+      await audio.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+    }
+    for (const slot of audio.pool) {
+      const node = new AudioWorkletNode(audio.ctx, 'pitch-shifter',
+        { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      slot.source.disconnect();
+      slot.source.connect(node);
+      node.connect(slot.gain);
+      slot.pitch = node;
+    }
+    audio.pitchStatus = 'ativo';
+    for (const v of audio.voices.values()) applyPitch(v, padById(v.padId));
+  } catch (err) {
+    audio.pitchStatus = 'indisponível: ' + (err && err.message ? err.message : err);
+    console.warn('Tom indisponível:', err);
+  }
+}
+
+/** Tom: em meios-tons, sem mudar a velocidade. */
+function applyPitch(v, pad) {
+  if (!v || !pad || !v.slot.pitch) return;
+  try {
+    v.slot.pitch.parameters.get('semitones').setValueAtTime(Number(pad.pitch) || 0, audio.ctx.currentTime);
+  } catch { /* ignorar */ }
+}
+
 /** Velocidade: muda o andamento mantendo o tom. */
 function applySpeed(v, pad) {
   if (!v || !pad) return;
@@ -675,6 +715,7 @@ async function playPad(pad, sid = null) {
     }
 
     applySpeed(voice, pad);
+    applyPitch(voice, pad);
     voice.started = true;
     el.onended = () => onEnded(voice);
     el.onerror = () => { if (stillCurrent()) { hardStop(voice); toast(`Erro ao tocar “${pad.name}”`); } };
@@ -987,11 +1028,11 @@ function tileHTML(item, index, s) {
   const isNext = index === nextIndex(s.id);
   const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '',
     played ? 'played' : '', isNext ? 'next' : ''].join(' ');
-  const speed = Number(p.speed) || 1;
+  const speed = Number(p.speed) || 1, pitch = Number(p.pitch) || 0;
   const rate = speed;
   return `
     <button class="${cls}" data-item="${item.id}" data-pad="${p.id}" data-index="${index}"
-            style="--c:${COLORS[p.color] || COLORS.blue}">
+            style="--c:${COLORS[p.color] || COLORS.blue}${v ? `;--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s` : ''}">
       <div class="pad-top">
         <span class="pad-num">${index + 1}</span>
         <span class="pad-name">${esc(p.name)}</span>
@@ -1001,6 +1042,7 @@ function tileHTML(item, index, s) {
           ${p.loop ? '<span title="Loop">⟲</span>' : ''}
           ${p.startTime > 0 ? '<span title="Ponto de início">⇥</span>' : ''}
           ${speed !== 1 ? `<span class="fx-tag" title="Velocidade">${Math.round(speed * 100)}%</span>` : ''}
+          ${pitch !== 0 ? `<span class="fx-tag" title="Tom">${pitch > 0 ? '♯+' + pitch : '♭' + pitch}</span>` : ''}
           ${p.autoPlay ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.autoGap ? ' ' + p.autoGap + 's' : ''}</span>` : ''}
           ${ui.countdownEnd && ui.countdownItemId === item.id ? '<span id="countdown" class="countdown-tag"></span>' : ''}
           <span class="fade-tag">fade…</span>
@@ -1309,8 +1351,11 @@ function openEditor(padId, ctx) {
           ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
-        <label class="field with-mini"><span>Velocidade</span>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}
-          <button type="button" class="mini" data-ed="resetfx" title="Repor 100%">↺</button></label>
+        <div class="field fx-row">
+          <span class="inline grow"><span class="lbl">Velocidade</span>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}</span>
+          <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus === 'ativo' ? '' : ' ⚠︎'}</span>${range('pitch', -12, 12, 1, pad.pitch || 0)}</span>
+          <button type="button" class="mini" data-ed="resetfx" title="Repor velocidade 100% e tom 0">↺</button>
+        </div>
         <div class="field auto-row">
           <label class="inline" title="Este pad começa sozinho quando a música anterior da setlist termina (ou faz fade-out)">
             <input type="checkbox" name="autoPlay" ${pad.autoPlay ? 'checked' : ''}> Arrancar sozinho</label>
@@ -1341,6 +1386,8 @@ function openEditor(padId, ctx) {
   const outputs = () => {
     d.querySelector('[data-out="volume"]').textContent = Math.round(pad.volume * 100) + '%';
     d.querySelector('[data-out="speed"]').textContent = Math.round((pad.speed || 1) * 100) + '%';
+    const pt = Number(pad.pitch) || 0;
+    d.querySelector('[data-out="pitch"]').textContent = pt > 0 ? '+' + pt : String(pt);
     d.querySelector('[data-out="startTime"]').textContent = fmt(pad.startTime);
     d.querySelector('[data-out="fadeIn"]').textContent = Number(pad.fadeIn).toFixed(1) + ' s';
     d.querySelector('[data-out="fadeOut"]').textContent = Number(pad.fadeOut).toFixed(1) + ' s';
@@ -1357,6 +1404,7 @@ function openEditor(padId, ctx) {
       case 'name': pad.name = t.value; break;
       case 'volume': pad.volume = Number(t.value) / 100; updateLiveVolume(pad); break;
       case 'speed': pad.speed = Number(t.value) / 100; applySpeed(live(), pad); break;
+      case 'pitch': pad.pitch = Number(t.value); applyPitch(live(), pad); break;
       case 'startTime': pad.startTime = Number(t.value); break;
       case 'loop': pad.loop = t.checked; break;
       case 'fadeIn': pad.fadeIn = Number(t.value); break;
@@ -1386,9 +1434,9 @@ function openEditor(padId, ctx) {
     const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
     switch (b.dataset.ed) {
       case 'resetfx':
-        pad.speed = 1;
-        form.elements.speed.value = 100;
-        applySpeed(live(), pad);
+        pad.speed = 1; pad.pitch = 0;
+        form.elements.speed.value = 100; form.elements.pitch.value = 0;
+        applySpeed(live(), pad); applyPitch(live(), pad);
         outputs(); save(); render();
         break;
       case 'usepos': {
@@ -1523,7 +1571,7 @@ async function openMenu() {
   const files = new Map();
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
-  let info = `Palco versão ${APP_VERSION}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
+  let info = `Palco versão ${APP_VERSION} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
   try {
     const est = await navigator.storage?.estimate?.();
     const persisted = await navigator.storage?.persisted?.();

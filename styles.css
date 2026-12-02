@@ -649,3 +649,42 @@ html.ios-standalone .topbar { padding-top: 10px; }
 .btn.update { background: var(--green); border-color: var(--green); color: #052b13; animation: pulse 1.4s ease-in-out infinite alternate; }
 .btn.update[hidden] { display: none; }
 @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.25); } }
+
+/* ---------- Linha de luz a percorrer o contorno do pad que está a tocar ---------- */
+.pad.playing {
+  isolation: isolate;
+  overflow: hidden;
+  --ring: #c8ffd8;
+  --fill: linear-gradient(160deg, #4be37a, #1f9e4a);
+  box-shadow: 0 0 22px rgba(48,209,88,.45);
+}
+.pad.playing.fading { --ring: #fff1c9; --fill: linear-gradient(160deg, #ffbe4d, #e08600); box-shadow: 0 0 22px rgba(255,159,10,.4); }
+.pad.playing.paused { --ring: #fffbe0; --fill: linear-gradient(160deg, #e9cf5a, #b8961c); box-shadow: none; }
+.pad.playing::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 250%;
+  aspect-ratio: 1;
+  z-index: -2;
+  background: conic-gradient(from 0deg, transparent 0 45%, var(--ring) 80%, #fff 93%, transparent 100%);
+  animation: tab-spin 1.8s linear infinite;
+  animation-delay: var(--d, 0s);
+}
+.pad.playing.paused::before { animation-play-state: paused; }
+.pad.playing::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: 11px;
+  background: var(--fill);
+}
+
+/* Linha velocidade + tom no editor */
+.fx-row { grid-template-columns: 1fr 1fr 30px; gap: 14px; }
+.fx-row .grow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fx-row .grow input[type=range] { flex: 1; min-width: 0; }
+.fx-row .grow output { width: 40px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.fx-row .lbl { color: var(--text); white-space: nowrap; }
