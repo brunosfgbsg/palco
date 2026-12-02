@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 20;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 21;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -952,10 +952,14 @@ function padFinished(padId) {
   render();
 }
 
-function newSetlist() {
+function nextSetlistName() {
   let n = state.setlists.length + 1;
   while (state.setlists.some((s) => s.name === `Setlist ${n}`)) n++;
-  const s = makeSetlist(`Setlist ${n}`);
+  return `Setlist ${n}`;
+}
+
+function newSetlist() {
+  const s = makeSetlist(nextSetlistName());
   state.setlists.push(s);
   ui.view = s.id;
   save();
@@ -1353,10 +1357,24 @@ function showSheet(title, actions) {
 }
 
 /** Escolher a setlist de destino (excluindo `excludeId`). */
+/**
+ * Escolher a setlist de destino (excluindo `excludeId`).
+ * Inclui sempre "＋ Nova setlist…": cria-a (sem sair da setlist atual) e usa-a como destino.
+ */
 function pickSetlist(title, excludeId, onPick) {
   const options = state.setlists.filter((s) => s.id !== excludeId);
-  if (!options.length) { toast('Não há outra setlist. Cria uma com “＋ Setlist”.'); return; }
-  showSheet(title, options.map((s) => ({ label: s.name, fn: () => onPick(s) })));
+  showSheet(title, [
+    ...options.map((s) => ({ label: s.name, fn: () => onPick(s) })),
+    { label: '＋ Nova setlist…', fn: () => {
+      const name = prompt('Nome da nova setlist:', nextSetlistName());
+      if (name === null) return;
+      const s = makeSetlist(name.trim() || nextSetlistName());
+      state.setlists.push(s);
+      save();
+      onPick(s);
+      render();
+    } },
+  ]);
 }
 
 // ---------- Editor de pad ----------
@@ -1390,7 +1408,7 @@ function openEditor(padId, ctx) {
         <div class="field fx-row">
           <span class="inline grow"><span class="lbl">Velocidade</span>
             <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
-          <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus === 'ativo' ? '' : ' ⚠︎'}</span>
+          <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus.startsWith('indisponível') ? ' ⚠︎' : ''}</span>
             <button type="button" class="step" data-ed="pit-" title="−½ tom">−</button>${range('pitch', -12, 12, 1, pad.pitch || 0)}<button type="button" class="step" data-ed="pit+" title="+½ tom">+</button></span>
           <button type="button" class="mini" data-ed="resetfx" title="Repor velocidade 100% e tom 0">↺</button>
         </div>

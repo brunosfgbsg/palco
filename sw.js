@@ -5,7 +5,7 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumentar o número aqui E em APP_VERSION (app.js).
 
-const CACHE = 'palco-v20';
+const CACHE = 'palco-v21';
 const ASSETS = [
   './',
   './index.html',

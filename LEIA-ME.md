@@ -54,7 +54,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
     mudam logo, mesmo a tocar; botões − / + (velocidade ±2 %, tom ±½ tom); ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
-  - Substituir música · Mover para setlist · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
+  - Substituir música · Mover para setlist (a lista inclui sempre “＋ Nova setlist…”) · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
   - Remover desta setlist / Apagar pad (ver abaixo).
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
   manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar). A música que está a tocar não é afetada.

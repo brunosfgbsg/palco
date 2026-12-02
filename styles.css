@@ -722,3 +722,24 @@ html.ios-standalone .topbar { padding-top: 10px; }
 .btn.sz { min-width: 40px; padding: 6px 10px; font-size: 20px; line-height: 1; }
 .btn.sz:disabled { opacity: .35; cursor: default; }
 .sz-icon { color: var(--muted); font-size: 16px; }
+
+/* Velocidade e tom: lado a lado quando há espaço; em duas linhas quando não há (ex.: iPhone na vertical) */
+.fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.fx-row .grow { flex: 1 1 250px; min-width: 0; }
+.fx-row .lbl { min-width: 74px; }
+.fx-row > .mini { flex: none; margin-left: auto; }
+
+/* Cores: sempre numa linha — as bolas encolhem se faltar espaço */
+.field > .swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 26px)); gap: 6px; }
+.swatch { width: 100%; height: auto; aspect-ratio: 1; }
+
+/* Ecrãs estreitos (iPhone na vertical): rótulos mais curtos e linhas que podem quebrar */
+@media (max-width: 480px) {
+  .field { grid-template-columns: 82px 1fr 44px; gap: 8px; }
+  .field > .swatches { gap: 4px; }
+  .field .inline { flex-wrap: wrap; row-gap: 6px; }
+  .auto-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+  .auto-row .grow { flex: 1 1 180px; }
+  .fx-row .lbl { min-width: 66px; }
+  .dlg-body.compact { padding-left: 14px; padding-right: 14px; }
+}
