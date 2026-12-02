@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 18;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 19;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1615,6 +1615,7 @@ async function openMenu() {
     }
   } catch {}
   showSheet(info, [
+    { label: `Verificar atualizações (tens a v${APP_VERSION})`, fn: () => checkForUpdate(true) },
     { label: 'Exportar espetáculo (backup)', fn: exportShow },
     { label: 'Importar espetáculo…', fn: () => $('#show-input').click() },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
@@ -1651,10 +1652,7 @@ function wire() {
   applyPadSize();
   $('#btn-reorder').addEventListener('click', toggleReorder);
   $('#btn-menu').addEventListener('click', openMenu);
-  $('#btn-update').addEventListener('click', () => {
-    if (currentVoice() && !confirm('Está uma música a tocar. Atualizar agora interrompe-a. Continuar?')) return;
-    location.reload();
-  });
+  $('#btn-update').addEventListener('click', doUpdate);
 
   // Barra inferior
   $('#t-play').addEventListener('click', transportPlay);
@@ -1763,16 +1761,76 @@ function setupUpdates() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    .then((reg) => { swReg = reg; reg.update().catch(() => {}); })
+    .then((reg) => { swReg = reg; checkForUpdate(false); })
     .catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController) return; // primeira instalação: nada a atualizar
-    $('#btn-update').hidden = false;
-    toast('Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
+    if (hadController) showUpdateButton();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && swReg) swReg.update().catch(() => {});
+    if (document.visibilityState === 'visible') checkForUpdate(false);
   });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Versão publicada no servidor (lida do sw.js, sem cache). */
+async function serverVersion() {
+  const resp = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
+  if (!resp.ok) throw new Error('servidor respondeu ' + resp.status);
+  const m = (await resp.text()).match(/palco-v(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Versão mais recente já descarregada para este dispositivo. */
+async function newestCachedVersion() {
+  const keys = await caches.keys();
+  return Math.max(0, ...keys.map((k) => Number((k.match(/^palco-v(\d+)$/) || [])[1] || 0)));
+}
+
+function showUpdateButton() {
+  const b = $('#btn-update');
+  if (!b.hidden) return;
+  b.hidden = false;
+  toast('Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
+}
+
+function doUpdate() {
+  if (currentVoice() && !confirm('Está uma música a tocar. Atualizar agora interrompe-a. Continuar?')) return;
+  location.reload();
+}
+
+let checking = false;
+/**
+ * Procura uma versão nova. Se existir, descarrega-a (service worker) e mostra o botão
+ * "Atualizar". Com `manual`, diz sempre o resultado e oferece atualizar logo.
+ */
+async function checkForUpdate(manual) {
+  if (checking) return;
+  checking = true;
+  try {
+    // Já descarregada antes (ex.: numa abertura anterior) mas ainda não em uso?
+    if ((await newestCachedVersion()) > APP_VERSION) {
+      showUpdateButton();
+      if (manual) showSheet(`Há uma versão nova pronta (tens a v${APP_VERSION}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+      return;
+    }
+    if (!navigator.onLine) { if (manual) toast('Sem ligação à internet: não é possível verificar.'); return; }
+    if (manual) toast('A verificar…', 10000);
+    const sv = await serverVersion();
+    if (!sv || sv <= APP_VERSION) {
+      if (manual) toast(`Já tens a versão mais recente (v${APP_VERSION}).`);
+      return;
+    }
+    if (manual) toast(`Versão ${sv} disponível. A descarregar…`, 20000);
+    if (swReg) await swReg.update().catch(() => {});
+    for (let i = 0; i < 40 && (await newestCachedVersion()) < sv; i++) await sleep(500);
+    showUpdateButton();
+    if (manual) showSheet(`Versão ${sv} pronta (tens a v${APP_VERSION}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+  } catch (e) {
+    if (manual) toast('Não foi possível verificar: ' + e.message, 5000);
+  } finally {
+    checking = false;
+  }
 }
 
 async function init() {

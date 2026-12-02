@@ -59,7 +59,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
   manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar). A música que está a tocar não é afetada.
 - **− ▦ +** (ao lado do volume): tamanho dos pads, em 5 passos, do tamanho normal até ao dobro. Fica guardado.
-- **⋯**: exportar/importar espetáculo (`.palco`, backup e passagem Mac ⇄ iPad), cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
+- **⋯**: verificar atualizações, exportar/importar espetáculo (`.palco`, backup e passagem Mac ⇄ iPad), cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
 ## Músicas e espaço
 - Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).
@@ -75,5 +75,5 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   podem ser exportadas no Mac para o iCloud Drive e importadas pela app Ficheiros. Músicas do Apple Music têm DRM.
 - **Atualizar a app**: muda o número em `APP_VERSION` (app.js) e em `const CACHE = 'palco-vNN'` (sw.js) — os dois
   iguais —, carrega os ficheiros no GitHub e faz Commit. No iPad, ao abrir a app (com rede) aparece o botão verde
-  **⟳ Atualizar** na barra de cima; toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
+  **⟳ Atualizar** na barra de cima (ou usa ⋯ → Verificar atualizações); toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
   Não apagues o ícone da app para reinstalar: no iPad isso apaga as músicas guardadas.
