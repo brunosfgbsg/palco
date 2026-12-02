@@ -1,4 +1,4 @@
-# Palco — pads de áudio em setlists, para Mac e iPad (web app)
+# Palco — pads de áudio em setlists, para Mac e iPad (web app) — versões v0.xx até à v1.0 (teste ao vivo)
 
 Cada setlist é uma grelha de pads que tocam músicas, com fade-in/out, loop, ponto de início,
 velocidade em tempo real e auto-play. Funciona offline depois de instalada.
@@ -54,7 +54,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
     mudam logo, mesmo a tocar; botões − / + (velocidade ±2 %, tom ±½ tom); ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
-  - Substituir música · Mover para setlist (a lista inclui sempre “＋ Nova setlist”, criada com nome automático e sem interromper a música) · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
+  - Substituir música (indisponível enquanto o pad toca) · Mover para setlist (a lista inclui sempre “＋ Nova setlist”: com música a tocar é criada com nome automático; sem música, a app pergunta o nome). Ao mover o pad que está a tocar, a setlist de destino passa a ser a ativa e a luz do separador acompanha-o; mover outro pad não muda a setlist ativa · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
   - Remover desta setlist / Apagar pad (ver abaixo).
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
   manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar) — também os separadores das setlists, para mudar
@@ -74,15 +74,14 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   se mudares de app ou bloqueares o iPad, o som pára. Se não houver som, verifica o modo silencioso.
 - **App Música**: uma web app não tem acesso à biblioteca da app Música. Músicas compradas no iTunes (sem DRM)
   podem ser exportadas no Mac para o iCloud Drive e importadas pela app Ficheiros. Músicas do Apple Music têm DRM.
-- **Atualizar a app**: muda o número em `APP_VERSION` (app.js) e em `const CACHE = 'palco-vNN'` (sw.js) — os dois
-  iguais —, carrega os ficheiros no GitHub e faz Commit. No iPad, ao abrir a app (com rede) aparece o botão verde
-  **⟳ Atualizar** na barra de cima (ou usa ⋯ → Verificar atualizações); toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
+- **Atualizar a app**: muda `APP_VERSION` e `APP_LABEL` (app.js) e, em sw.js, `CACHE = 'palco-vNN'` e `// LABEL:` — iguais —, carrega os ficheiros no GitHub e faz Commit. No iPad, ao abrir a app (com rede) aparece o botão verde
+  **⟳ Atualizar** na barra de cima (ou usa ⋯ → Verificar atualizações) — só atualiza quando nada está a tocar; toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
   Não apagues o ícone da app para reinstalar: no iPad isso apaga as músicas guardadas.
 
 ## O que pode parar a música
 - **Pela app (intencional):** tocar noutro pad (só toca um de cada vez), tocar no pad que está a tocar (fade-out),
   ◣ e ■, auto-play do pad seguinte, apagar/remover o pad que está a tocar, limpar ou apagar a setlist dele,
-  “Atualizar” a app (pede confirmação).
+  — “Atualizar” a app só é possível quando nada está a tocar.
 - **Pelo iPad (sistema):** chamadas e FaceTime, Siri, alarmes e temporizadores, outra app a tocar som, desligar
   auscultadores/colunas Bluetooth, sair da app ou bloquear o ecrã, falta de memória. Nestes casos a app marca o pad
   como “Pausa” e avisa: toca em **▶** (ou no pad) para continuar.

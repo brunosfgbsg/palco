@@ -10,7 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 22;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 25;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.25';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -426,8 +427,20 @@ function moveItem(fromSid, itemId, toSid) {
   const [item] = from.items.splice(i, 1);
   to.items.push(item);
   if (ui.cursors[fromSid] > i) ui.cursors[fromSid]--;
+  // Se o pad movido está a tocar, a música "passa" para a setlist de destino:
+  // a animação do separador acompanha-a e o ▶ / auto-play continuam a partir dali.
+  // Só quando o pad movido é o que está a tocar, a setlist de destino passa a ser a ativa.
+  const v = currentVoice();
+  const movedPlaying = v && v.padId === item.padId && (!ui.current || ui.current.itemId === item.id);
+  if (movedPlaying) {
+    v.sid = toSid;
+    ui.current = { setlistId: toSid, itemId: item.id, padId: item.padId };
+    ui.cursors[toSid] = to.items.length; // próximo = depois do pad movido (que ficou no fim)
+    ui.view = toSid;
+  }
   save();
   render();
+  if (movedPlaying) $('#main').scrollTop = $('#main').scrollHeight;
   toast(`Movido para “${to.name}”.`);
 }
 
@@ -451,6 +464,7 @@ function moveItemBy(sid, itemId, offset) {
 async function replacePadAudio(padId, file) {
   const pad = padById(padId);
   if (!pad) return;
+  if (audio.voices.has(padId)) { toast('Para substituir a música, primeiro pára este pad.'); return; }
 
   const oldFileId = pad.fileId;
   const oldBase = (pad.sourceName || '').replace(/\.[^.]+$/, '');
@@ -1070,12 +1084,23 @@ function render() {
   $('#t-fade').classList.toggle('on', !!cv && !!cv.stopping);
   renderTabs();
   renderSetlist(currentSetlist());
+  const rep = $('#editor [data-ed="replace"]');
+  if (rep) rep.disabled = audio.voices.has(ui.editingPadId);
+  $('#btn-update').classList.toggle('blocked', !!cv);
   updateTimeline();
   startTicker();
 }
 
 function renderTabs() {
-  const liveSid = currentVoice()?.sid;
+  // A luz fica sempre numa setlist que contém mesmo o pad que está a tocar.
+  const cv = currentVoice();
+  let liveSid = null;
+  if (cv) {
+    const has = (s) => s && s.items.some((i) => i.padId === cv.padId);
+    // Só passa para outra setlist se essa tiver o mesmo pad; senão fica onde estava.
+    liveSid = has(setlistById(cv.sid)) ? cv.sid : (state.setlists.find(has)?.id || cv.sid);
+    cv.sid = liveSid;
+  }
   // atraso negativo: a animação continua no mesmo ponto quando o separador é redesenhado
   const phase = `--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s`;
   $('#tabs').innerHTML = [
@@ -1446,14 +1471,20 @@ function pickSetlist(title, excludeId, onPick) {
   const options = state.setlists.filter((s) => s.id !== excludeId);
   showSheet(title, [
     ...options.map((s) => ({ label: s.name, fn: () => onPick(s) })),
-    { label: `＋ Nova setlist (“${nextSetlistName()}”)`, fn: () => {
-      // Nome automático, sem pop-up: a música continua a tocar.
-      const s = makeSetlist(nextSetlistName());
+    { label: currentVoice() ? `＋ Nova setlist (“${nextSetlistName()}”)` : '＋ Nova setlist…', fn: async () => {
+      // A tocar: nome automático, sem perguntar nada (não distrai nem interrompe).
+      // Sem música: pergunta o nome (janela da própria app).
+      let name = nextSetlistName();
+      if (!currentVoice()) {
+        const typed = await askText('Nome da nova setlist:', name);
+        if (typed === null) return;
+        name = typed || name;
+      }
+      const s = makeSetlist(name);
       state.setlists.push(s);
       save();
       onPick(s);
       render();
-      setTimeout(() => toast(`Criada “${s.name}”. Para mudar o nome, abre-a e usa “Renomear setlist”.`, 5000), 400);
     } },
   ]);
 }
@@ -1508,7 +1539,8 @@ function openEditor(padId, ctx) {
         <label class="field"><span>Fade-out</span>${range('fadeOut', 0, 10, 0.5, pad.fadeOut)}</label>
         <div class="info-line">${fmt(pad.duration)}${pad.fileSize ? ` · ${mb(pad.fileSize)}` : ''} · Setlists: ${used.map((s) => esc(s.name)).join(', ')}${sharing ? ` · música partilhada com ${sharing} pad(s)` : ''}</div>
         <div class="row-btns">
-          <button type="button" class="btn" data-ed="replace">Substituir música…</button>
+          <button type="button" class="btn" data-ed="replace" ${audio.voices.has(pad.id) ? 'disabled' : ''}
+            title="Não disponível enquanto este pad está a tocar">Substituir música…</button>
           <button type="button" class="btn" data-ed="moveto">Mover para setlist…</button>
           <button type="button" class="btn" data-ed="addto">Copiar para setlist…</button>
         </div>
@@ -1606,6 +1638,7 @@ function openEditor(padId, ctx) {
         outputs(); save(); render();
         break;
       case 'replace':
+        if (audio.voices.has(pad.id)) { toast('Para substituir a música, primeiro pára este pad.'); break; }
         ui.replaceTarget = pad.id;
         $('#replace-input').click();
         break;
@@ -1633,7 +1666,7 @@ async function openMenu() {
   const files = new Map();
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
-  let info = `Palco versão ${APP_VERSION} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
+  let info = `Palco v${APP_LABEL} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
   try {
     const est = await navigator.storage?.estimate?.();
     const persisted = await navigator.storage?.persisted?.();
@@ -1644,7 +1677,7 @@ async function openMenu() {
     }
   } catch {}
   showSheet(info, [
-    { label: `Verificar atualizações (tens a v${APP_VERSION})`, fn: () => checkForUpdate(true) },
+    { label: `Verificar atualizações (tens a v${APP_LABEL})`, fn: () => checkForUpdate(true) },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
     { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
   ]);
@@ -1782,6 +1815,7 @@ function wire() {
 // ---------- Atualizações ----------
 
 let swReg = null;
+let serverLabel = null;
 
 /**
  * Regista o service worker e procura versões novas (ao abrir e sempre que a app
@@ -1808,7 +1842,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function serverVersion() {
   const resp = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
   if (!resp.ok) throw new Error('servidor respondeu ' + resp.status);
-  const m = (await resp.text()).match(/palco-v(\d+)/);
+  const text = await resp.text();
+  const m = text.match(/palco-v(\d+)/);
+  const l = text.match(/LABEL:\s*([\d.]+)/);
+  serverLabel = l ? l[1] : null;
   return m ? Number(m[1]) : null;
 }
 
@@ -1825,11 +1862,13 @@ function showUpdateButton() {
   toast('Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
 }
 
+/** Só atualiza quando não está nada a tocar (o utilizador volta a tocar em Atualizar). */
 function doUpdate() {
-  if (!currentVoice()) { location.reload(); return; }
-  askConfirm('Está uma música a tocar. Atualizar agora interrompe-a. Continuar?', 'Atualizar').then((ok) => {
-    if (ok) location.reload();
-  });
+  if (currentVoice()) {
+    toast('Não é possível atualizar com uma música a tocar. Quando nada estiver a tocar, toca de novo em “Atualizar”.', 6000);
+    return;
+  }
+  location.reload();
 }
 
 let checking = false;
@@ -1844,21 +1883,21 @@ async function checkForUpdate(manual) {
     // Já descarregada antes (ex.: numa abertura anterior) mas ainda não em uso?
     if ((await newestCachedVersion()) > APP_VERSION) {
       showUpdateButton();
-      if (manual) showSheet(`Há uma versão nova pronta (tens a v${APP_VERSION}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+      if (manual) showSheet(`Há uma versão nova pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
       return;
     }
     if (!navigator.onLine) { if (manual) toast('Sem ligação à internet: não é possível verificar.'); return; }
     if (manual) toast('A verificar…', 10000);
     const sv = await serverVersion();
     if (!sv || sv <= APP_VERSION) {
-      if (manual) toast(`Já tens a versão mais recente (v${APP_VERSION}).`);
+      if (manual) toast(`Já tens a versão mais recente (v${APP_LABEL}).`);
       return;
     }
-    if (manual) toast(`Versão ${sv} disponível. A descarregar…`, 20000);
+    if (manual) toast(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} disponível. A descarregar…`, 20000);
     if (swReg) await swReg.update().catch(() => {});
     for (let i = 0; i < 40 && (await newestCachedVersion()) < sv; i++) await sleep(500);
     showUpdateButton();
-    if (manual) showSheet(`Versão ${sv} pronta (tens a v${APP_VERSION}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+    if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
   } catch (e) {
     if (manual) toast('Não foi possível verificar: ' + e.message, 5000);
   } finally {
@@ -1879,7 +1918,7 @@ async function init() {
   }
   wire();
   render();
-  $('#app-version').textContent = 'v' + APP_VERSION;
+  $('#app-version').textContent = 'v' + APP_LABEL;
   setupUpdates();
 }
 

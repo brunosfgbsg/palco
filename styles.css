@@ -756,3 +756,22 @@ html.ios-standalone .topbar { padding-top: 10px; }
 body.reordering .tab.sl:not(.lifted) { animation: wiggle .35s ease-in-out infinite alternate; cursor: grab; }
 body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 .tab.sl.lifted { z-index: 30; box-shadow: 0 8px 20px rgba(0,0,0,.55); }
+
+/* ---------- Velocidade e tom: 1 linha com espaço; 2 linhas iguais quando é estreito ---------- */
+.dlg-body.compact { container-type: inline-size; }
+.fx-row .lbl { width: 84px; min-width: 84px; flex: none; }
+@container (max-width: 600px) {
+  .fx-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: 10px 10px; align-items: stretch; }
+  .fx-row .grow { grid-column: 1; }
+  .fx-row > .mini { grid-column: 2; grid-row: 1 / span 2; width: 48px; height: auto; margin: 0; font-size: 22px; border-radius: 10px; }
+}
+@container (max-width: 600px) {
+  .fx-row .grow { flex-wrap: nowrap; gap: 4px; }
+  .fx-row .lbl { width: 74px; min-width: 74px; }
+  .fx-row .grow output { width: 34px; }
+  .fx-row > .mini { width: 44px; }
+  .fx-row { grid-template-columns: minmax(0, 1fr) 44px; }
+}
+/* Atualizar bloqueado enquanto algo toca; Substituir bloqueado no pad a tocar */
+.btn.update.blocked { animation: none; filter: grayscale(.6) brightness(.8); }
+#editor .btn:disabled { opacity: .4; cursor: not-allowed; }
