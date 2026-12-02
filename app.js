@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 13;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 15;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -572,12 +572,25 @@ function waitFor(el, eventName, timeout = 5000) {
   });
 }
 
+/**
+ * Volume imediato, à prova de erros. No Safari (iPad/Mac), mudar o volume enquanto
+ * ainda existe uma curva de fade agendada dá erro ("overlaps") — por isso apagam-se
+ * TODAS as automações (cancelScheduledValues(0)) e qualquer erro é absorvido.
+ */
+function setGain(param, value) {
+  try {
+    param.cancelScheduledValues(0);
+    param.setValueAtTime(value, audio.ctx.currentTime);
+  } catch {
+    try { param.value = value; } catch { /* ignorar */ }
+  }
+}
+
 /** Rampa de volume com curva quadrática (soa mais natural do que linear). */
 function ramp(param, target, duration) {
   const now = audio.ctx.currentTime;
   const from = param.value;
-  param.cancelScheduledValues(now);
-  if (duration <= 0.01) { param.setValueAtTime(target, now); return; }
+  if (duration <= 0.01) { setGain(param, target); return; }
   const n = 64;
   const curve = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -586,10 +599,16 @@ function ramp(param, target, duration) {
     curve[i] = from + (target - from) * s;
   }
   try {
+    param.cancelScheduledValues(0);
     param.setValueCurveAtTime(curve, now, duration);
   } catch {
-    param.setValueAtTime(from, now);
-    param.linearRampToValueAtTime(target, now + duration);
+    try {
+      param.cancelScheduledValues(0);
+      param.setValueAtTime(from, now);
+      param.linearRampToValueAtTime(target, now + duration);
+    } catch {
+      setGain(param, target);
+    }
   }
 }
 
@@ -664,13 +683,12 @@ async function playPad(pad, sid = null) {
     applySpeed(voice, pad); // alguns browsers repõem a velocidade ao arrancar
 
     const g = slot.gain.gain;
-    g.cancelScheduledValues(audio.ctx.currentTime);
     if (pad.fadeIn > 0) {
-      g.setValueAtTime(0, audio.ctx.currentTime);
+      setGain(g, 0);
       ramp(g, pad.volume, pad.fadeIn);
       voice.fadeUntil = audio.ctx.currentTime + pad.fadeIn;
     } else {
-      g.setValueAtTime(pad.volume, audio.ctx.currentTime);
+      setGain(g, pad.volume);
     }
     render();
   } catch (e) {
@@ -702,13 +720,13 @@ function stopPad(padId, fade, escalate = true) {
   if (!audio.ctx || fade <= 0.01 || v.slot.el.paused) { endByFade(v); return; }
   v.stopping = true;
   ramp(v.slot.gain.gain, 0, fade);
-  v.stopTimer = setTimeout(() => endByFade(v), fade * 1000 + 40);
+  v.stopTimer = setTimeout(() => endByFade(v), fade * 1000 + 150);
   render();
 }
 
 function endByFade(v) {
   const wasCurrent = audio.voices.get(v.padId) === v;
-  hardStop(v);
+  try { hardStop(v); } catch (e) { console.warn(e); }
   if (wasCurrent) padFinished(v.padId);
 }
 
@@ -720,8 +738,7 @@ function hardStop(v) {
   el.onerror = null;
   el.pause();
   if (audio.ctx) {
-    gain.gain.cancelScheduledValues(audio.ctx.currentTime);
-    gain.gain.setValueAtTime(0, audio.ctx.currentTime);
+    setGain(gain.gain, 0);
   }
   if (v.slot.voice === v) v.slot.voice = null;
   if (v.started && !state.played.includes(v.padId)) { state.played.push(v.padId); save(); }
@@ -796,8 +813,7 @@ function updateLiveVolume(pad) {
   if (!v || v.stopping || !audio.ctx) return;
   if (audio.ctx.currentTime < v.fadeUntil) return;
   const g = v.slot.gain.gain;
-  g.cancelScheduledValues(audio.ctx.currentTime);
-  g.setTargetAtTime(pad.volume, audio.ctx.currentTime, 0.02);
+  setGain(g, pad.volume);
 }
 
 function setMasterVolume(value) {
@@ -1521,7 +1537,7 @@ async function openMenu() {
     { label: 'Exportar espetáculo (backup)', fn: exportShow },
     { label: 'Importar espetáculo…', fn: () => $('#show-input').click() },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
-    { label: 'Limpar marcas “Played”', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas.'); } },
+    { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
   ]);
 }
 

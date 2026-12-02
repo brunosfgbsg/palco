@@ -40,7 +40,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Só toca um pad de cada vez.** Toque num pad: começa logo e o anterior termina de imediato.
   Toque no que está a tocar: fade-out (outra vez durante o fade = corte).
 - **Cores**: todos os pads novos são azuis. O que está a tocar fica verde (laranja no fade-out, amarelo em pausa).
-  Depois de tocar fica com a sua cor mais escura e esbatida e o rótulo **PLAYED** (desaparece quando a app é fechada; em ⋯ também o podes limpar).
+  Depois de tocar fica com a sua cor mais escura e esbatida e o rótulo **PLAYED** (desaparece quando a app é fechada; em ⋯ também o podes limpar em todas as setlists).
 - **Barra inferior** (sempre visível): ▶ tocar/retomar (toca o próximo da setlist) · ⏸ pausa/retomar · ■ parar já ·
   ◣ fade out (repetir = corte). Ao lado, a **timeline**: arrasta o cursor para avançar/recuar; por cima
   do cursor vês o tempo decorrido e no fim da barra o tempo que falta.
@@ -56,7 +56,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   - Remover desta setlist / Apagar pad (ver abaixo).
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
   manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar). A música que está a tocar não é afetada.
-- **⋯**: exportar/importar espetáculo (`.palco`, backup e passagem Mac ⇄ iPad), cor padrão para todos, limpar PLAYED, espaço usado.
+- **⋯**: exportar/importar espetáculo (`.palco`, backup e passagem Mac ⇄ iPad), cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
 ## Músicas e espaço
 - Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).

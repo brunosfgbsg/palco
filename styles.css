@@ -638,11 +638,11 @@ body.reordering .tab.live.active::after { background: var(--text); }
 /* Na app instalada (ecrã principal), o conteúdo começa por baixo da barra de estado
    do iPad: garante-se pelo menos 28 px, mesmo quando o iPad não indica a margem. */
 @media (display-mode: standalone) {
-  body { padding-top: max(env(safe-area-inset-top), 28px); background: var(--panel); }
-  .topbar { padding-top: 12px; }
+  body { padding-top: max(calc(env(safe-area-inset-top) + 18px), 46px); background: var(--panel); }
+  .topbar { padding-top: 10px; }
 }
-html.ios-standalone body { padding-top: max(env(safe-area-inset-top), 28px); background: var(--panel); }
-html.ios-standalone .topbar { padding-top: 12px; }
+html.ios-standalone body { padding-top: max(calc(env(safe-area-inset-top) + 18px), 46px); background: var(--panel); }
+html.ios-standalone .topbar { padding-top: 10px; }
 
 /* ---------- Versão e atualização ---------- */
 .ver { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 2px; }
