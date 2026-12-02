@@ -633,3 +633,13 @@ body.reordering .tab.live.active::after { background: var(--text); }
 .row-btns .spacer { flex: 1; }
 
 #editor { width: min(600px, 94vw); }
+
+/* ---------- iPad: afastar a barra de cima da barra de estado ---------- */
+/* Na app instalada (ecrã principal), o conteúdo começa por baixo da barra de estado
+   do iPad: garante-se pelo menos 28 px, mesmo quando o iPad não indica a margem. */
+@media (display-mode: standalone) {
+  body { padding-top: max(env(safe-area-inset-top), 28px); background: var(--panel); }
+  .topbar { padding-top: 12px; }
+}
+html.ios-standalone body { padding-top: max(env(safe-area-inset-top), 28px); background: var(--panel); }
+html.ios-standalone .topbar { padding-top: 12px; }

@@ -3,7 +3,7 @@
 // e, se houver rede, atualiza-a em segundo plano (a nova versão aparece
 // na abertura seguinte). As músicas não passam por aqui: estão no IndexedDB.
 
-const CACHE = 'palco-v10';
+const CACHE = 'palco-v12';
 const ASSETS = [
   './',
   './index.html',

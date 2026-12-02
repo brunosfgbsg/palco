@@ -158,7 +158,7 @@ function save() {
 // Pads e músicas
 // =====================================================================
 
-const AUDIO_EXT = /\.(mp3|m4a|aac|wav|wave|aif|aiff|caf|flac|ogg|oga|opus|mp4)$/i;
+const AUDIO_EXT = /\.(mp3|m4a|m4b|aac|wav|wave|aif|aiff|aifc|caf|flac|ogg|oga|opus|mp4)$/i;
 const isAudioFile = (f) => (f.type && f.type.startsWith('audio/')) || AUDIO_EXT.test(f.name);
 
 function guessType(name) {
@@ -198,7 +198,7 @@ function probeDuration(blob, arrayBuffer) {
         const ctx = new OfflineAudioContext(1, 1, 44100);
         const buf = await ctx.decodeAudioData(arrayBuffer.slice(0));
         resolve(buf.duration);
-      } catch { resolve(0); }
+      } catch { resolve(-1); } // não foi possível ler como áudio
     };
     el.preload = 'metadata';
     el.onloadedmetadata = () => finish(el.duration);
@@ -211,8 +211,9 @@ function probeDuration(blob, arrayBuffer) {
 
 /** Cada música importada passa a ser um pad e entra na setlist aberta. */
 async function importAudioFiles(fileList) {
-  const files = [...fileList].filter(isAudioFile);
-  if (!files.length) { toast('Nenhum ficheiro de áudio selecionado.'); return; }
+  // Não filtrar à partida: no iPad alguns ficheiros chegam sem tipo. Tenta-se ler cada um como áudio.
+  const files = [...fileList];
+  if (!files.length) { toast('Nenhum ficheiro selecionado.'); return; }
   const target = currentSetlist();
   navigator.storage?.persist?.().catch(() => {});
   toast(`A importar ${files.length} ficheiro(s)…`, 60000);
@@ -229,16 +230,18 @@ async function importAudioFiles(fileList) {
     }
     try {
       const data = await f.arrayBuffer();
-      const type = f.type || guessType(f.name);
+      if (!data.byteLength) throw new Error('ficheiro vazio');
+      const type = (f.type && f.type.startsWith('audio/')) ? f.type : guessType(f.name);
       const duration = await probeDuration(new Blob([data], { type }), data);
+      if (duration < 0 && !isAudioFile(f)) throw new Error('não é áudio');
       const fileId = uid();
       await dbPut('blobs', fileId, { type, data, name: f.name });
-      const pad = makePad(f.name.replace(/\.[^.]+$/, ''), fileId, duration, f.name, f.size);
+      const pad = makePad(f.name.replace(/\.[^.]+$/, '') || 'Música', fileId, Math.max(0, duration), f.name, f.size);
       state.pads.push(pad);
       target.items.push({ id: uid(), padId: pad.id });
       ok++;
     } catch (e) {
-      failed.push(f.name);
+      failed.push(`${f.name || '(sem nome)'} [${f.type || 'sem tipo'}, ${(f.size / 1048576).toFixed(1)} MB: ${e.message || e.name}]`);
     }
   }
   save();
@@ -248,7 +251,7 @@ async function importAudioFiles(fileList) {
   if (reused) parts.push(`${reused} já existia(m) noutra setlist: foi usado o mesmo pad.`);
   if (already) parts.push(`${already} já estava(m) nesta setlist.`);
   if (failed.length) parts.push(`Falharam: ${failed.join(', ')}`);
-  toast(parts.join(' '), 5000);
+  toast(parts.join(' ') || 'Nada importado.', failed.length ? 12000 : 5000);
 }
 
 const urlCache = new Map(); // fileId -> object URL
@@ -422,7 +425,7 @@ function moveItemBy(sid, itemId, offset) {
 async function replacePadAudio(padId, file) {
   const pad = padById(padId);
   if (!pad) return;
-  if (!isAudioFile(file)) { toast('O ficheiro escolhido não é de áudio.'); return; }
+
   const oldFileId = pad.fileId;
   const oldBase = (pad.sourceName || '').replace(/\.[^.]+$/, '');
   try {
@@ -434,12 +437,13 @@ async function replacePadAudio(padId, file) {
     } else {
       toast('A importar…', 60000);
       const data = await file.arrayBuffer();
-      const type = file.type || guessType(file.name);
+      const type = (file.type && file.type.startsWith('audio/')) ? file.type : guessType(file.name);
       const duration = await probeDuration(new Blob([data], { type }), data);
+      if (duration < 0 && !isAudioFile(file)) { toast('O ficheiro escolhido não é de áudio.'); return; }
       const fileId = uid();
       await dbPut('blobs', fileId, { type, data, name: file.name });
       pad.fileId = fileId;
-      pad.duration = duration;
+      pad.duration = Math.max(0, duration);
     }
     if (!pad.name || pad.name === oldBase) pad.name = file.name.replace(/\.[^.]+$/, '');
     pad.sourceName = file.name;
@@ -1641,6 +1645,7 @@ function wire() {
 // =====================================================================
 
 async function init() {
+  if (window.navigator.standalone) document.documentElement.classList.add('ios-standalone');
   try {
     db = await openDB();
     await loadLibrary();

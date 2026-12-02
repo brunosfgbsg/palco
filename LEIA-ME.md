@@ -70,4 +70,4 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   se mudares de app ou bloqueares o iPad, o som pára. Se não houver som, verifica o modo silencioso.
 - **App Música**: uma web app não tem acesso à biblioteca da app Música. Músicas compradas no iTunes (sem DRM)
   podem ser exportadas no Mac para o iCloud Drive e importadas pela app Ficheiros. Músicas do Apple Music têm DRM.
-- **Atualizar a app**: substitui os ficheiros no GitHub e muda o número em `const CACHE = 'palco-v10'` (em `sw.js`).
+- **Atualizar a app**: substitui os ficheiros no GitHub e muda o número em `const CACHE = 'palco-v12'` (em `sw.js`).
