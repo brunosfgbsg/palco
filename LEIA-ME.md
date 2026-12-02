@@ -59,7 +59,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
   manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar). A música que está a tocar não é afetada.
 - **− ▦ +** (ao lado do volume): tamanho dos pads, em 5 passos, do tamanho normal até ao dobro. Fica guardado.
-- **⋯**: verificar atualizações, exportar/importar espetáculo (`.palco`, backup e passagem Mac ⇄ iPad), cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
+- **⋯**: verificar atualizações, cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
 ## Músicas e espaço
 - Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).

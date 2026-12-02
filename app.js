@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 19;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 20;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -261,14 +261,35 @@ async function importAudioFiles(fileList) {
 
 const urlCache = new Map(); // fileId -> object URL
 
+const URL_CACHE_MAX = 3; // músicas mantidas em memória (as mais recentes)
+
 async function padURL(pad) {
   let url = urlCache.get(pad.fileId);
-  if (url) return url;
+  if (url) {
+    // marcar como a mais recente
+    urlCache.delete(pad.fileId);
+    urlCache.set(pad.fileId, url);
+    return url;
+  }
   const rec = await dbGet('blobs', pad.fileId);
   if (!rec) throw new Error('ficheiro de áudio em falta');
   url = URL.createObjectURL(new Blob([rec.data], { type: rec.type }));
   urlCache.set(pad.fileId, url);
+  pruneURLCache();
   return url;
+}
+
+/**
+ * Liberta da memória as músicas tocadas há mais tempo, mantendo só as últimas
+ * URL_CACHE_MAX (nunca a que está a tocar). Assim, num espetáculo longo, a memória
+ * usada não cresce com o número de músicas tocadas.
+ */
+function pruneURLCache() {
+  const inUse = new Set([...audio.voices.values()].map((v) => v.fileId));
+  for (const fileId of [...urlCache.keys()]) {
+    if (urlCache.size <= URL_CACHE_MAX) break;
+    if (!inUse.has(fileId)) forgetURL(fileId);
+  }
 }
 
 function forgetURL(fileId) {
@@ -1509,97 +1530,6 @@ function openEditor(padId, ctx) {
   if (!d.open) d.showModal();
 }
 
-// ---------- Exportar / importar espetáculo ----------
-// Formato .palco: "PALCO1" + 4 bytes (tamanho do cabeçalho) + cabeçalho JSON + áudios.
-
-async function exportShow() {
-  try {
-    toast('A preparar o ficheiro…', 60000);
-    const files = [];
-    const parts = [];
-    let offset = 0;
-    const seen = new Set();
-    for (const p of state.pads) {
-      if (seen.has(p.fileId)) continue;
-      seen.add(p.fileId);
-      const rec = await dbGet('blobs', p.fileId);
-      if (!rec) continue;
-      files.push({ fileId: p.fileId, type: rec.type, name: rec.name, offset, length: rec.data.byteLength });
-      parts.push(rec.data);
-      offset += rec.data.byteLength;
-    }
-    const header = new TextEncoder().encode(JSON.stringify({
-      format: 'palco', version: 3,
-      library: { pads: state.pads, setlists: state.setlists, masterVolume: state.masterVolume },
-      files,
-    }));
-    const len = new ArrayBuffer(4);
-    new DataView(len).setUint32(0, header.byteLength, true);
-    const blob = new Blob([new TextEncoder().encode('PALCO1'), len, header, ...parts],
-      { type: 'application/octet-stream' });
-    const name = `Palco-${new Date().toISOString().slice(0, 10)}.palco`;
-    const file = new File([blob], name, { type: 'application/octet-stream' });
-
-    const touch = matchMedia('(pointer: coarse)').matches;
-    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] });
-      } catch (err) {
-        if (err.name !== 'NotAllowedError') throw err;
-        showSheet('Ficheiro pronto', [
-          { label: 'Guardar em Ficheiros / Partilhar', fn: () => navigator.share({ files: [file] }).catch(() => {}) },
-        ]);
-      }
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      toast('Espetáculo exportado.');
-    }
-  } catch (e) {
-    if (e.name !== 'AbortError') toast('Não foi possível exportar: ' + e.message, 4000);
-  }
-}
-
-async function importShow(file) {
-  if (!confirm('Importar este espetáculo substitui todos os pads e setlists atuais. Continuar?')) return;
-  try {
-    const magic = new TextDecoder().decode(await file.slice(0, 6).arrayBuffer());
-    if (magic !== 'PALCO1') throw new Error('não é um ficheiro .palco válido');
-    const len = new DataView(await file.slice(6, 10).arrayBuffer()).getUint32(0, true);
-    const header = JSON.parse(new TextDecoder().decode(await file.slice(10, 10 + len).arrayBuffer()));
-    const base = 10 + len;
-
-    toast('A importar…', 60000);
-    stopAllNow();
-    for (const id of [...urlCache.keys()]) forgetURL(id);
-    await dbClear('blobs');
-    for (const f of header.files) {
-      const data = await file.slice(base + f.offset, base + f.offset + f.length).arrayBuffer();
-      await dbPut('blobs', f.fileId, { type: f.type, data, name: f.name });
-    }
-    state.pads = header.library.pads || [];
-    state.setlists = header.library.setlists || [];
-    state.masterVolume = header.library.masterVolume ?? 1;
-    state.played = [];
-    ui.cursors = {};
-    ui.view = null;
-    normalize();
-    $('#master').value = Math.round(state.masterVolume * 100);
-    if (audio.master) audio.master.gain.value = state.masterVolume;
-    navigator.storage?.persist?.().catch(() => {});
-    save();
-    render();
-    toast(`Espetáculo importado: ${state.pads.length} pad(s), ${state.setlists.length} setlist(s).`);
-  } catch (e) {
-    toast('Não foi possível importar: ' + e.message, 4000);
-  }
-}
-
 async function openMenu() {
   const files = new Map();
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
@@ -1616,8 +1546,6 @@ async function openMenu() {
   } catch {}
   showSheet(info, [
     { label: `Verificar atualizações (tens a v${APP_VERSION})`, fn: () => checkForUpdate(true) },
-    { label: 'Exportar espetáculo (backup)', fn: exportShow },
-    { label: 'Importar espetáculo…', fn: () => $('#show-input').click() },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
     { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
   ]);
@@ -1675,11 +1603,6 @@ function wire() {
     if (f && ui.replaceTarget) replacePadAudio(ui.replaceTarget, f);
     e.target.value = '';
   });
-  $('#show-input').addEventListener('change', (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (f) importShow(f);
-    e.target.value = '';
-  });
 
   const main = $('#main');
 
@@ -1732,8 +1655,7 @@ function wire() {
     dragDepth = 0;
     document.body.classList.remove('dragging');
     const files = [...(e.dataTransfer?.files || [])];
-    const show = files.find((f) => /\.palco$/i.test(f.name));
-    if (show) importShow(show); else if (files.length) importAudioFiles(files);
+    if (files.length) importAudioFiles(files);
   });
 
   // Ao voltar à app: retomar o áudio e o bloqueio de ecrã
