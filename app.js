@@ -10,7 +10,7 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 21;        // aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_VERSION = 22;        // aumentar junto com CACHE em sw.js a cada versão publicada
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -331,7 +331,7 @@ function deletePadNow(padId) {
  * Remover um pad de uma setlist. Se não estiver em mais nenhuma setlist,
  * o pad é apagado (e a música, se nenhum outro pad a usar).
  */
-function removeItem(sid, itemId) {
+async function removeItem(sid, itemId) {
   const s = setlistById(sid);
   const index = s ? s.items.findIndex((i) => i.id === itemId) : -1;
   if (index < 0) return false;
@@ -347,7 +347,7 @@ function removeItem(sid, itemId) {
     const keepsMusic = padsSharing(pad).length > 0;
     const msg = `Remover “${pad.name}”?\n\nNão está em mais nenhuma setlist, por isso o pad é apagado`
       + (keepsMusic ? ' (a música continua guardada: é usada por outro pad).' : ' e a cópia da música também.');
-    if (!confirm(msg)) return false;
+    if (!(await askConfirm(msg, 'Apagar', true))) return false;
     const freed = deletePadNow(pad.id);
     toast(freed && pad.fileSize ? `Pad e música apagados (${mb(pad.fileSize)} libertados).` : 'Pad apagado.');
   }
@@ -357,14 +357,14 @@ function removeItem(sid, itemId) {
 }
 
 /** Apagar o pad de todas as setlists. */
-function deletePadEverywhere(padId) {
+async function deletePadEverywhere(padId) {
   const pad = padById(padId);
   if (!pad) return false;
   const used = setlistsUsing(padId);
   const keepsMusic = padsSharing(pad).length > 0;
   const msg = `Apagar “${pad.name}” de todas as setlists?\n\nEstá em: ${used.map((s) => s.name).join(', ')}.`
     + (keepsMusic ? '\nA música continua guardada (é usada por outro pad).' : '\nA cópia da música também será apagada.');
-  if (!confirm(msg)) return false;
+  if (!(await askConfirm(msg, 'Apagar', true))) return false;
   const freed = deletePadNow(padId);
   toast(freed && pad.fileSize ? `Pad e música apagados (${mb(pad.fileSize)} libertados).` : 'Pad apagado.');
   save();
@@ -543,6 +543,12 @@ function unlockAudio(e) {
   audio.master = audio.ctx.createGain();
   audio.master.gain.value = state.masterVolume;
   audio.master.connect(audio.ctx.destination);
+  audio.ctx.onstatechange = () => {
+    const v = currentVoice();
+    if (audio.ctx.state !== 'running' && v && !v.paused) {
+      toast('O áudio foi interrompido pelo sistema. Toca em ▶ para continuar.', 6000);
+    }
+  };
 
   audio.silent = silentWavURL();
   for (let i = 0; i < POOL_SIZE; i++) {
@@ -717,6 +723,7 @@ async function playPad(pad, sid = null) {
     if (!stillCurrent()) return;
     el.onended = null;
     el.onerror = null;
+    el.onpause = null;
     el.pause();
     el.loop = voice.loop && voice.startTime < 0.05; // loop nativo quando começa do início
     el.src = url;
@@ -742,6 +749,15 @@ async function playPad(pad, sid = null) {
     voice.started = true;
     el.onended = () => onEnded(voice);
     el.onerror = () => { if (stillCurrent()) { hardStop(voice); toast(`Erro ao tocar “${pad.name}”`); } };
+    // Pausa que não veio da app (o iPad pode pausar o som: chamada, Siri, auscultadores
+    // desligados, outra app com som…). Marca-se como "Pausa" para o ▶ ou um toque retomarem.
+    el.onpause = () => {
+      if (!stillCurrent() || voice.paused || voice.stopping) return;
+      if (el.ended || (el.duration && el.currentTime >= el.duration - 0.3)) return; // fim normal
+      voice.paused = true;
+      render();
+      toast('A música foi interrompida pelo sistema. Toca em ▶ para continuar.', 6000);
+    };
     await el.play();
     if (!stillCurrent()) return;
     applySpeed(voice, pad); // alguns browsers repõem a velocidade ao arrancar
@@ -800,6 +816,7 @@ function hardStop(v) {
   const { el, gain } = v.slot;
   el.onended = null;
   el.onerror = null;
+  el.onpause = null;
   el.pause();
   if (audio.ctx) {
     setGain(gain.gain, 0);
@@ -829,25 +846,36 @@ function togglePad(pad, immediate = false) {
 function pauseVoice(v) {
   if (!v || v.paused) return;
   if (v.stopping) { hardStop(v); return; }
+  v.paused = true;          // antes de pausar: assim não conta como pausa do sistema
   v.slot.el.pause();
-  v.paused = true;
   render();
 }
 
 function resumeVoice(v) {
   if (!v || !v.paused) return;
   unlockAudio();
+  if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
   v.paused = false;
   v.slot.el.play().then(() => applySpeed(v, padById(v.padId))).catch(() => hardStop(v));
   render();
 }
 
-/** ▶: retoma a pausa; senão faz GO na setlist aberta. */
+/**
+ * ▶: retoma a pausa; se algo "devia" estar a tocar mas não está (o iPad suspendeu
+ * o áudio), relança-o; se nada está a tocar, toca o próximo da setlist.
+ */
 function transportPlay() {
   const v = currentVoice();
   if (v && v.paused) { resumeVoice(v); return; }
-  if (v) return;
+  if (v) { kickVoice(v); return; }
   go(ui.view);
+}
+
+/** Garante que a música atual está mesmo a soar (motor de áudio ativo e elemento a tocar). */
+function kickVoice(v) {
+  unlockAudio();
+  if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
+  if (!v.stopping && v.slot.el.paused) v.slot.el.play().catch(() => {});
 }
 
 function transportPause() {
@@ -966,7 +994,7 @@ function newSetlist() {
   render();
 }
 
-function deleteSetlist(sid) {
+async function deleteSetlist(sid) {
   const s = setlistById(sid);
   if (!s) return;
   if (state.setlists.length === 1) { toast('Tem de existir pelo menos uma setlist.'); return; }
@@ -977,7 +1005,7 @@ function deleteSetlist(sid) {
     msg += `\n\n${onlyHere.length} pad(s) só existem nesta setlist e também serão apagados`
       + ' (com as músicas, se nenhum outro pad as usar).';
   }
-  if (!confirm(msg)) return;
+  if (!(await askConfirm(msg, 'Apagar setlist', true))) return;
   state.setlists = state.setlists.filter((x) => x.id !== sid);
   for (const pid of onlyHere) deletePadNow(pid);
   if (ui.current?.setlistId === sid) { cancelAuto(); ui.current = null; }
@@ -990,7 +1018,7 @@ function deleteSetlist(sid) {
  * Limpar a setlist: remove todos os pads dela. Os pads que só existiam
  * aqui são apagados (e as músicas, se nenhum outro pad as usar).
  */
-function clearSetlist(sid) {
+async function clearSetlist(sid) {
   const s = setlistById(sid);
   if (!s || !s.items.length) return;
   const onlyHere = [...new Set(s.items.map((i) => i.padId))]
@@ -999,7 +1027,7 @@ function clearSetlist(sid) {
   let msg = `Limpar a setlist “${s.name}”? Vai ficar vazia.`;
   if (onlyHere.length) msg += `\n\n${onlyHere.length} pad(s) só existem aqui e serão apagados (com as músicas, se nenhum outro pad as usar).`;
   if (inOthers) msg += `\n${inOthers} pad(s) continuam nas outras setlists.`;
-  if (!confirm(msg)) return;
+  if (!(await askConfirm(msg, 'Limpar', true))) return;
   const playing = currentVoice();
   if (playing && playing.sid === sid) stopAllNow();
   s.items = [];
@@ -1053,7 +1081,7 @@ function renderTabs() {
   $('#tabs').innerHTML = [
     ...state.setlists.map((s) => {
       const live = s.id === liveSid;
-      return `<button class="tab ${ui.view === s.id ? 'active' : ''} ${live ? 'live' : ''}" data-view="${s.id}"
+      return `<button class="tab sl ${ui.view === s.id ? 'active' : ''} ${live ? 'live' : ''}" data-view="${s.id}"
         ${live ? `style="${phase}" title="Está a tocar um pad desta setlist"` : ''}><span class="tab-name">♫ ${esc(s.name)}</span><span class="tab-count">${s.items.length} ${s.items.length === 1 ? 'música' : 'músicas'}</span></button>`;
     }),
     `<button class="tab add" data-view="new">＋ Setlist</button>`,
@@ -1243,9 +1271,10 @@ function setupPress(root, selector, onTap, onLong) {
 
 // ---------- Modo Editar: toque edita, manter e arrastar reordena ----------
 
-function setupReorder(root, selector, idKey, onDone, onTap) {
+function setupReorder(root, selector, idKey, onDone, onTap, opts = {}) {
   let drag = null;
-  const scroller = $('#main');
+  const scroller = opts.scroller || $('#main');
+  const axisX = opts.axis === 'x';   // separadores: só na horizontal
   const HOLD_MS = 250;   // toque: manter ~¼ s antes de arrastar (deslizar logo = scroll)
 
   const lift = () => {
@@ -1265,6 +1294,7 @@ function setupReorder(root, selector, idKey, onDone, onTap) {
     el.style.transform = '';
     el.classList.remove('lifted');
     ui.dragging = false;
+    ui.justDragged = performance.now();
     onDone([...root.querySelectorAll(selector)].map((x) => x.dataset[idKey]));
   };
 
@@ -1303,10 +1333,14 @@ function setupReorder(root, selector, idKey, onDone, onTap) {
 
     el.style.transform = 'none';
     const r = el.getBoundingClientRect();
-    el.style.transform = `translate(${e.clientX - drag.offX - r.left}px, ${e.clientY - drag.offY - r.top}px) scale(1.04)`;
+    const dy = axisX ? 0 : e.clientY - drag.offY - r.top;
+    el.style.transform = `translate(${e.clientX - drag.offX - r.left}px, ${dy}px) scale(1.04)`;
 
     const m = scroller.getBoundingClientRect();
-    if (e.clientY < m.top + 50) scroller.scrollTop -= 14;
+    if (axisX) {
+      if (e.clientX < m.left + 40) scroller.scrollLeft -= 12;
+      else if (e.clientX > m.right - 40) scroller.scrollLeft += 12;
+    } else if (e.clientY < m.top + 50) scroller.scrollTop -= 14;
     else if (e.clientY > m.bottom - 50) scroller.scrollTop += 14;
   });
 
@@ -1333,6 +1367,53 @@ function toggleReorder() {
     toast('Modo Editar: toque = editar o pad · manter e arrastar = mudar de lugar. A reprodução não é afetada.', 5000);
   }
   render();
+}
+
+// ---------- Diálogos próprios (em vez de confirm/prompt do browser) ----------
+// No iPad, os pop-ups do sistema (confirm/prompt) interrompem o áudio. Estes não.
+
+/** Pergunta sim/não. Resolve true se o utilizador confirmar. */
+function askConfirm(message, okLabel = 'OK', danger = false) {
+  return new Promise((resolve) => {
+    const d = $('#ask');
+    d.innerHTML = `
+      <form method="dialog" class="ask">
+        <div class="ask-msg">${esc(message)}</div>
+        <div class="ask-btns">
+          <button type="button" class="btn" data-no>Cancelar</button>
+          <button class="btn ${danger ? 'danger-solid' : 'primary'}" value="ok">${esc(okLabel)}</button>
+        </div>
+      </form>`;
+    d.querySelector('[data-no]').onclick = () => d.close('no');
+    d.onclick = (e) => { if (e.target === d) d.close('no'); };
+    d.onclose = () => resolve(d.returnValue === 'ok');
+    d.returnValue = '';
+    d.showModal();
+  });
+}
+
+/** Pede um texto. Resolve com o texto ou null se cancelar. */
+function askText(title, value = '') {
+  return new Promise((resolve) => {
+    const d = $('#ask');
+    d.innerHTML = `
+      <form method="dialog" class="ask">
+        <div class="ask-msg">${esc(title)}</div>
+        <input class="ask-input" name="t" value="${esc(value)}" autocomplete="off">
+        <div class="ask-btns">
+          <button type="button" class="btn" data-no>Cancelar</button>
+          <button class="btn primary" value="ok">OK</button>
+        </div>
+      </form>`;
+    const input = d.querySelector('input');
+    d.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); d.close('ok'); });
+    d.querySelector('[data-no]').onclick = () => d.close('no');
+    d.onclick = (e) => { if (e.target === d) d.close('no'); };
+    d.onclose = () => resolve(d.returnValue === 'ok' ? input.value.trim() : null);
+    d.returnValue = '';
+    d.showModal();
+    input.select();
+  });
 }
 
 // ---------- Folha de opções ----------
@@ -1365,14 +1446,14 @@ function pickSetlist(title, excludeId, onPick) {
   const options = state.setlists.filter((s) => s.id !== excludeId);
   showSheet(title, [
     ...options.map((s) => ({ label: s.name, fn: () => onPick(s) })),
-    { label: '＋ Nova setlist…', fn: () => {
-      const name = prompt('Nome da nova setlist:', nextSetlistName());
-      if (name === null) return;
-      const s = makeSetlist(name.trim() || nextSetlistName());
+    { label: `＋ Nova setlist (“${nextSetlistName()}”)`, fn: () => {
+      // Nome automático, sem pop-up: a música continua a tocar.
+      const s = makeSetlist(nextSetlistName());
       state.setlists.push(s);
       save();
       onPick(s);
       render();
+      setTimeout(() => toast(`Criada “${s.name}”. Para mudar o nome, abre-a e usa “Renomear setlist”.`, 5000), 400);
     } },
   ]);
 }
@@ -1535,10 +1616,10 @@ function openEditor(padId, ctx) {
         pickSetlist('Copiar para setlist (o mesmo pad — alterações valem em todas):', ctx.sid, (t) => { addToSetlist(t.id, pad.id); openEditor(pad.id, ctx); });
         break;
       case 'remove':
-        if (removeItem(ctx.sid, ctx.itemId)) d.close();
+        removeItem(ctx.sid, ctx.itemId).then((ok) => { if (ok) d.close(); });
         break;
       case 'deleteall':
-        if (deletePadEverywhere(pad.id)) d.close();
+        deletePadEverywhere(pad.id).then((ok) => { if (ok) d.close(); });
         break;
     }
   });
@@ -1581,6 +1662,7 @@ function wire() {
 
   // Separadores (setlists)
   $('#tabs').addEventListener('click', (e) => {
+    if (ui.justDragged && performance.now() - ui.justDragged < 400) return; // clique no fim de um arrasto
     const b = e.target.closest('[data-view]');
     if (!b) return;
     if (b.dataset.view === 'new') { newSetlist(); return; }
@@ -1588,6 +1670,14 @@ function wire() {
     render();
     $('#main').scrollTop = 0;
   });
+
+  // Modo Editar: arrastar os separadores muda a ordem das setlists
+  setupReorder($('#tabs'), '.tab.sl', 'view', (ids) => {
+    const byId = new Map(state.setlists.map((x) => [x.id, x]));
+    state.setlists = ids.map((id) => byId.get(id)).filter(Boolean);
+    save();
+    render();
+  }, (el) => { ui.view = el.dataset.view; render(); }, { scroller: $('#tabs'), axis: 'x' });
 
   // Barra superior
   const master = $('#master');
@@ -1656,8 +1746,9 @@ function wire() {
       case 'clear-setlist': clearSetlist(ui.view); break;
       case 'rename-setlist': {
         const s = currentSetlist();
-        const name = prompt('Nome da setlist:', s.name);
-        if (name && name.trim()) { s.name = name.trim(); save(); render(); }
+        askText('Nome da setlist:', s.name).then((name) => {
+          if (name) { s.name = name; save(); render(); }
+        });
         break;
       }
       case 'delete-setlist': deleteSetlist(ui.view); break;
@@ -1735,8 +1826,10 @@ function showUpdateButton() {
 }
 
 function doUpdate() {
-  if (currentVoice() && !confirm('Está uma música a tocar. Atualizar agora interrompe-a. Continuar?')) return;
-  location.reload();
+  if (!currentVoice()) { location.reload(); return; }
+  askConfirm('Está uma música a tocar. Atualizar agora interrompe-a. Continuar?', 'Atualizar').then((ok) => {
+    if (ok) location.reload();
+  });
 }
 
 let checking = false;

@@ -54,10 +54,11 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
     mudam logo, mesmo a tocar; botões − / + (velocidade ±2 %, tom ±½ tom); ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
-  - Substituir música · Mover para setlist (a lista inclui sempre “＋ Nova setlist…”) · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
+  - Substituir música · Mover para setlist (a lista inclui sempre “＋ Nova setlist”, criada com nome automático e sem interromper a música) · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
   - Remover desta setlist / Apagar pad (ver abaixo).
 - **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
-  manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar). A música que está a tocar não é afetada.
+  manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar) — também os separadores das setlists, para mudar
+  a ordem das setlists. A música que está a tocar não é afetada.
 - **− ▦ +** (ao lado do volume): tamanho dos pads, em 5 passos, do tamanho normal até ao dobro. Fica guardado.
 - **⋯**: verificar atualizações, cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
@@ -77,3 +78,12 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   iguais —, carrega os ficheiros no GitHub e faz Commit. No iPad, ao abrir a app (com rede) aparece o botão verde
   **⟳ Atualizar** na barra de cima (ou usa ⋯ → Verificar atualizações); toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
   Não apagues o ícone da app para reinstalar: no iPad isso apaga as músicas guardadas.
+
+## O que pode parar a música
+- **Pela app (intencional):** tocar noutro pad (só toca um de cada vez), tocar no pad que está a tocar (fade-out),
+  ◣ e ■, auto-play do pad seguinte, apagar/remover o pad que está a tocar, limpar ou apagar a setlist dele,
+  “Atualizar” a app (pede confirmação).
+- **Pelo iPad (sistema):** chamadas e FaceTime, Siri, alarmes e temporizadores, outra app a tocar som, desligar
+  auscultadores/colunas Bluetooth, sair da app ou bloquear o ecrã, falta de memória. Nestes casos a app marca o pad
+  como “Pausa” e avisa: toca em **▶** (ou no pad) para continuar.
+- Para palco: modo de avião ou Não Incomodar, Acesso Guiado, iPad ligado à corrente, outras apps fechadas.

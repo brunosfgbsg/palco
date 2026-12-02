@@ -743,3 +743,16 @@ html.ios-standalone .topbar { padding-top: 10px; }
   .fx-row .lbl { min-width: 66px; }
   .dlg-body.compact { padding-left: 14px; padding-right: 14px; }
 }
+
+/* ---------- Diálogos próprios (confirmar / escrever) ---------- */
+#ask { width: min(440px, 92vw); }
+.ask { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.ask-msg { white-space: pre-line; line-height: 1.45; }
+.ask-input { background: #26262e; border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px; font-size: 16px; }
+.ask-btns { display: flex; justify-content: flex-end; gap: 10px; }
+.btn.danger-solid { background: #c93434; border-color: #c93434; color: #fff; }
+
+/* Modo Editar: os separadores das setlists também abanam e podem ser arrastados */
+body.reordering .tab.sl:not(.lifted) { animation: wiggle .35s ease-in-out infinite alternate; cursor: grab; }
+body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
+.tab.sl.lifted { z-index: 30; box-shadow: 0 8px 20px rgba(0,0,0,.55); }
