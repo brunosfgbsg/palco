@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 26;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.26';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 27;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.27';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -708,11 +708,54 @@ function applySpeed(v, pad) {
   if (!v || !pad) return;
   const el = v.slot.el;
   const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
-  el.preservesPitch = true;
-  el.webkitPreservesPitch = true;
-  el.mozPreservesPitch = true;
-  el.defaultPlaybackRate = rate;
-  el.playbackRate = rate;
+  // preservesPitch só se define quando muda: voltar a defini-lo reinicia o
+  // processamento de áudio do browser e provoca falhas.
+  if (el.preservesPitch !== true) el.preservesPitch = true;
+  if ('webkitPreservesPitch' in el && el.webkitPreservesPitch !== true) el.webkitPreservesPitch = true;
+  if (el.defaultPlaybackRate !== rate) el.defaultPlaybackRate = rate;
+  if (Math.abs(el.playbackRate - rate) > 0.0005) el.playbackRate = rate;
+}
+
+/**
+ * Mudar a velocidade com a música a tocar, sem estalidos:
+ * 1) junta as alterações rápidas (máx. ~4 por segundo enquanto se arrasta a barra);
+ * 2) baixa o volume durante ~25 ms, muda a velocidade e volta a subir (~60 ms),
+ *    escondendo a pequena falha que o browser faz ao reajustar o andamento.
+ */
+let speedTimer = null, speedLast = 0;
+function applySpeedLive(v, pad, immediate = false) {
+  if (!v || !pad) return;
+  const run = () => {
+    speedTimer = null;
+    speedLast = performance.now();
+    if (audio.voices.get(pad.id) !== v) return;
+    const el = v.slot.el;
+    const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
+    if (Math.abs(el.playbackRate - rate) < 0.0005) return;
+    const g = v.slot.gain.gain;
+    const canDip = audio.ctx && !v.stopping && !v.paused && audio.ctx.currentTime >= v.fadeUntil;
+    if (!canDip) { applySpeed(v, pad); return; }
+    try {
+      const t0 = audio.ctx.currentTime;
+      g.cancelScheduledValues(0);
+      g.setValueAtTime(g.value, t0);
+      g.linearRampToValueAtTime(0, t0 + 0.025);
+    } catch { /* ignorar */ }
+    setTimeout(() => {
+      if (audio.voices.get(pad.id) !== v) return;
+      applySpeed(v, pad);
+      if (v.stopping || v.paused) return;
+      try {
+        const t1 = audio.ctx.currentTime;
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(0, t1);
+        g.linearRampToValueAtTime(pad.volume, t1 + 0.06);
+      } catch { setGain(g, pad.volume); }
+    }, 35);
+  };
+  clearTimeout(speedTimer);
+  const wait = immediate ? 0 : Math.max(0, 250 - (performance.now() - speedLast));
+  speedTimer = setTimeout(run, wait);
 }
 
 async function playPad(pad, sid = null) {
@@ -1584,7 +1627,7 @@ function openEditor(padId, ctx) {
     switch (t.name) {
       case 'name': pad.name = t.value; break;
       case 'volume': pad.volume = Number(t.value) / 100; updateLiveVolume(pad); break;
-      case 'speed': pad.speed = Number(t.value) / 100; applySpeed(live(), pad); break;
+      case 'speed': pad.speed = Number(t.value) / 100; applySpeedLive(live(), pad, e.type === 'change'); break;
       case 'pitch': pad.pitch = Number(t.value); applyPitch(live(), pad); break;
       case 'startTime': pad.startTime = Number(t.value); break;
       case 'loop': pad.loop = t.checked; break;
@@ -1596,6 +1639,9 @@ function openEditor(padId, ctx) {
     }
     outputs();
     save();
+    // Enquanto se arrasta uma barra, não redesenhar a grelha (evita trabalho a meio do áudio);
+    // a grelha atualiza quando se larga a barra.
+    if (e.type === 'input' && t.type === 'range') return;
     render();
   };
   form.addEventListener('input', onField);
@@ -1617,7 +1663,7 @@ function openEditor(padId, ctx) {
       if (kind === 'speed') {
         pad.speed = clamp(Math.round((pad.speed || 1) * 100) + delta, 50, 150) / 100;
         form.elements.speed.value = Math.round(pad.speed * 100);
-        applySpeed(live(), pad);
+        applySpeedLive(live(), pad);
       } else {
         pad.pitch = clamp((Number(pad.pitch) || 0) + delta, -12, 12);
         form.elements.pitch.value = pad.pitch;
@@ -1633,7 +1679,7 @@ function openEditor(padId, ctx) {
       case 'resetfx':
         pad.speed = 1; pad.pitch = 0;
         form.elements.speed.value = 100; form.elements.pitch.value = 0;
-        applySpeed(live(), pad); applyPitch(live(), pad);
+        applySpeedLive(live(), pad, true); applyPitch(live(), pad);
         outputs(); save(); render();
         break;
       case 'usepos': {
