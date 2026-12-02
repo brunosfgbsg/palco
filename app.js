@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 27;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.27';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 28;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.28';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -120,6 +120,7 @@ async function loadLibrary() {
     state.pads = data.pads || [];
     state.setlists = data.setlists || [];
     state.masterVolume = data.masterVolume ?? 1;
+    state.speedEngine = data.speedEngine || 'auto';
     // versões anteriores guardavam "padSize" (0 = normal … 4 = dobro)
     state.padSizeIdx = data.padSizeIdx != null ? Number(data.padSizeIdx)
       : PAD_SIZE_NORMAL + (Number(data.padSize) || 0);
@@ -688,7 +689,7 @@ async function setupPitch() {
       slot.pitch = node;
     }
     audio.pitchStatus = 'ativo';
-    for (const v of audio.voices.values()) applyPitch(v, padById(v.padId));
+    for (const v of audio.voices.values()) applySpeed(v, padById(v.padId));
   } catch (err) {
     audio.pitchStatus = 'indisponível: ' + (err && err.message ? err.message : err);
     console.warn('Tom indisponível:', err);
@@ -696,35 +697,65 @@ async function setupPitch() {
 }
 
 /** Tom: em meios-tons, sem mudar a velocidade. */
+/**
+ * Motor da velocidade:
+ *  - 'browser': o browser muda o andamento mantendo o tom (preservesPitch). Bom no Chrome.
+ *  - 'palco':   o browser só acelera/abranda (como um gira-discos, sem manter o tom) e o
+ *               processador de tom do Palco corrige o tom. Evita as falhas do Safari (iPad).
+ *  - 'auto':    'palco' nos aparelhos Apple (Safari/iPad), 'browser' nos outros.
+ */
+function speedEngine() {
+  const pref = state.speedEngine || 'auto';
+  const wanted = pref === 'auto' ? (/^Apple/.test(navigator.vendor || '') ? 'palco' : 'browser') : pref;
+  return wanted === 'palco' && audio.pitchStatus === 'ativo' ? 'palco' : 'browser';
+}
+
+/** Tom (meios-tons) a aplicar no processador: o do pad + a correção da velocidade, se for o caso. */
+function effectiveSemitones(v, pad) {
+  let semis = Number(pad.pitch) || 0;
+  if (speedEngine() === 'palco') {
+    const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
+    semis -= 12 * Math.log2(rate);
+  }
+  return semis;
+}
+
+/** Tom: em meios-tons, sem mudar a velocidade. Transição suave (~30 ms) para não estalar. */
 function applyPitch(v, pad) {
   if (!v || !pad || !v.slot.pitch) return;
   try {
-    v.slot.pitch.parameters.get('semitones').setValueAtTime(Number(pad.pitch) || 0, audio.ctx.currentTime);
+    const p = v.slot.pitch.parameters.get('semitones');
+    const t = audio.ctx.currentTime;
+    p.cancelScheduledValues(0);
+    if (v.started) p.setTargetAtTime(effectiveSemitones(v, pad), t, 0.03); // a tocar: transição suave
+    else p.setValueAtTime(effectiveSemitones(v, pad), t);                  // a arrancar: valor certo logo
   } catch { /* ignorar */ }
 }
 
-/** Velocidade: muda o andamento mantendo o tom. */
+/** Velocidade: muda o andamento mantendo o tom (pelo motor escolhido). */
 function applySpeed(v, pad) {
   if (!v || !pad) return;
   const el = v.slot.el;
   const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
-  // preservesPitch só se define quando muda: voltar a defini-lo reinicia o
-  // processamento de áudio do browser e provoca falhas.
-  if (el.preservesPitch !== true) el.preservesPitch = true;
-  if ('webkitPreservesPitch' in el && el.webkitPreservesPitch !== true) el.webkitPreservesPitch = true;
+  const keep = speedEngine() === 'browser';
+  // preservesPitch só se muda quando é preciso: mudá-lo reinicia o processamento do browser.
+  if (el.preservesPitch !== keep) el.preservesPitch = keep;
+  if ('webkitPreservesPitch' in el && el.webkitPreservesPitch !== keep) el.webkitPreservesPitch = keep;
   if (el.defaultPlaybackRate !== rate) el.defaultPlaybackRate = rate;
   if (Math.abs(el.playbackRate - rate) > 0.0005) el.playbackRate = rate;
+  applyPitch(v, pad);
 }
 
 /**
- * Mudar a velocidade com a música a tocar, sem estalidos:
- * 1) junta as alterações rápidas (máx. ~4 por segundo enquanto se arrasta a barra);
- * 2) baixa o volume durante ~25 ms, muda a velocidade e volta a subir (~60 ms),
- *    escondendo a pequena falha que o browser faz ao reajustar o andamento.
+ * Mudar a velocidade com a música a tocar.
+ * Motor 'palco': muda logo (é só acelerar/abrandar + corrigir o tom), sem cortes.
+ * Motor 'browser': junta alterações (máx. ~4/s) e baixa o volume ~25 ms durante a mudança
+ * para esconder a pequena falha que o browser faz ao reajustar.
  */
 let speedTimer = null, speedLast = 0;
 function applySpeedLive(v, pad, immediate = false) {
   if (!v || !pad) return;
+  const own = speedEngine() === 'palco';
   const run = () => {
     speedTimer = null;
     speedLast = performance.now();
@@ -733,7 +764,7 @@ function applySpeedLive(v, pad, immediate = false) {
     const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
     if (Math.abs(el.playbackRate - rate) < 0.0005) return;
     const g = v.slot.gain.gain;
-    const canDip = audio.ctx && !v.stopping && !v.paused && audio.ctx.currentTime >= v.fadeUntil;
+    const canDip = !own && audio.ctx && !v.stopping && !v.paused && audio.ctx.currentTime >= v.fadeUntil;
     if (!canDip) { applySpeed(v, pad); return; }
     try {
       const t0 = audio.ctx.currentTime;
@@ -754,7 +785,8 @@ function applySpeedLive(v, pad, immediate = false) {
     }, 35);
   };
   clearTimeout(speedTimer);
-  const wait = immediate ? 0 : Math.max(0, 250 - (performance.now() - speedLast));
+  const minGap = own ? 60 : 250;
+  const wait = immediate ? 0 : Math.max(0, minGap - (performance.now() - speedLast));
   speedTimer = setTimeout(run, wait);
 }
 
@@ -1738,6 +1770,13 @@ async function openMenu() {
   } catch {}
   showSheet(info, [
     { label: `Verificar atualizações (tens a v${APP_LABEL})`, fn: () => checkForUpdate(true) },
+    { label: `Motor da velocidade: ${({ auto: 'automático', palco: 'Palco', browser: 'browser' })[state.speedEngine || 'auto']} (a usar: ${speedEngine() === 'palco' ? 'Palco' : 'browser'}) — mudar`, fn: () => {
+      const order = ['auto', 'palco', 'browser'];
+      state.speedEngine = order[(order.indexOf(state.speedEngine || 'auto') + 1) % order.length];
+      save();
+      for (const v of audio.voices.values()) applySpeed(v, padById(v.padId));
+      toast(`Motor da velocidade: ${({ auto: 'automático', palco: 'Palco', browser: 'browser' })[state.speedEngine]}.`);
+    } },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
     { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
   ]);
