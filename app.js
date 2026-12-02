@@ -1,0 +1,1660 @@
+'use strict';
+
+/* =====================================================================
+   Palco — pads de áudio organizados em setlists (web app / PWA)
+   - Cada setlist mostra os seus pads em grelha. Só toca um pad de cada vez.
+   - Áudio: Web Audio API. Cada pad toca num <audio>
+     (AudioWorklet) → GainNode (fades) → volume geral.
+   - Dados: IndexedDB (músicas + definições). Funciona offline.
+   ===================================================================== */
+
+// ---------- Constantes ----------
+
+const COLORS = {
+  red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
+  blue: '#0090ff', indigo: '#3e63dd', purple: '#8e4ec6', pink: '#d6409f', gray: '#6f6e77',
+};
+const COLOR_KEYS = Object.keys(COLORS);
+const POOL_SIZE = 3;          // só toca um pad de cada vez; os restantes elementos são reserva
+const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
+const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
+const LONG_PRESS_MS = 500;
+
+// ---------- Estado ----------
+
+const state = { version: 3, pads: [], setlists: [], masterVolume: 1, played: [] };
+
+const ui = {
+  view: null,              // id da setlist aberta
+  cursors: {},             // setlistId -> índice do próximo item
+  current: null,           // { setlistId, itemId, padId } — item da setlist a tocar
+  countdownEnd: null,      // performance.now() em que o auto-play arranca
+  countdownItemId: null,   // item que vai arrancar sozinho
+  autoTimer: null,
+  editingPadId: null,
+  editorCtx: null,         // { sid, itemId } do pad aberto no editor
+  reorder: false,          // modo Editar
+  dragging: false,         // a arrastar neste momento
+  scrubbing: false,        // a mexer na timeline
+  replaceTarget: null,
+};
+
+// ---------- Utilitários ----------
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const padById = (id) => state.pads.find((p) => p.id === id);
+const setlistById = (id) => state.setlists.find((s) => s.id === id);
+const currentSetlist = () => setlistById(ui.view) || state.setlists[0];
+const mb = (bytes) => (bytes / 1048576).toFixed(1) + ' MB';
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const t = Math.floor(sec);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+           : `${m}:${String(s).padStart(2, '0')}`;
+}
+
+let toastTimer = null;
+function toast(msg, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// =====================================================================
+// IndexedDB
+// =====================================================================
+
+let db = null;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('palco', 1);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      d.createObjectStore('blobs');   // fileId -> { type, data: ArrayBuffer, name }
+      d.createObjectStore('kv');      // 'library' -> { pads, setlists, masterVolume }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function tx(store, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(store, mode);
+    const req = fn(t.objectStore(store));
+    t.oncomplete = () => resolve(req ? req.result : undefined);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+const dbGet = (store, key) => tx(store, 'readonly', (s) => s.get(key));
+const dbPut = (store, key, val) => tx(store, 'readwrite', (s) => s.put(val, key));
+const dbDel = (store, key) => tx(store, 'readwrite', (s) => s.delete(key));
+const dbClear = (store) => tx(store, 'readwrite', (s) => s.clear());
+
+async function loadLibrary() {
+  const data = await dbGet('kv', 'library');
+  if (data) {
+    state.pads = data.pads || [];
+    state.setlists = data.setlists || [];
+    state.masterVolume = data.masterVolume ?? 1;
+    // Versão 1 usava 2 s de fade-out por omissão; passa para 5 s.
+    if (!data.version || data.version < 2) {
+      for (const p of state.pads) if (p.fadeOut === 2) p.fadeOut = DEFAULT_FADE;
+    }
+  }
+  // As marcas "Played" valem só enquanto a app está aberta (sessionStorage).
+  try { state.played = JSON.parse(sessionStorage.getItem('palco-played') || '[]'); } catch { state.played = []; }
+  try { ui.view = localStorage.getItem('palco-view'); } catch {}
+  normalize();
+}
+
+/**
+ * Garante a estrutura: existe sempre pelo menos uma setlist ("Setlist 1"),
+ * todos os pads estão em alguma setlist, e não há itens órfãos.
+ */
+function normalize() {
+  for (const p of state.pads) {
+    if (p.speed == null) p.speed = 1;
+    if (p.autoPlay == null) p.autoPlay = false;
+    if (p.autoGap == null || (!p.autoPlay && p.autoGap === 0)) p.autoGap = 2; // intervalo padrão: 2 s
+  }
+  if (!state.setlists.length) state.setlists.push(makeSetlist('Setlist 1'));
+  const padIds = new Set(state.pads.map((p) => p.id));
+  for (const s of state.setlists) s.items = s.items.filter((i) => padIds.has(i.padId));
+  const used = new Set(state.setlists.flatMap((s) => s.items.map((i) => i.padId)));
+  for (const p of state.pads) {
+    if (!used.has(p.id)) state.setlists[0].items.push({ id: uid(), padId: p.id });
+  }
+  if (!setlistById(ui.view)) ui.view = state.setlists[0].id;
+  state.version = 3;
+}
+
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  try { sessionStorage.setItem('palco-played', JSON.stringify(state.played)); } catch {}
+  saveTimer = setTimeout(() => {
+    const data = JSON.parse(JSON.stringify(state));
+    delete data.played; // não fica guardado em disco
+    dbPut('kv', 'library', data).catch((e) => toast('Erro ao guardar: ' + e.message));
+  }, 250);
+}
+
+// =====================================================================
+// Pads e músicas
+// =====================================================================
+
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|wave|aif|aiff|caf|flac|ogg|oga|opus|mp4)$/i;
+const isAudioFile = (f) => (f.type && f.type.startsWith('audio/')) || AUDIO_EXT.test(f.name);
+
+function guessType(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  return ({
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav',
+    wave: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', caf: 'audio/x-caf',
+    flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
+  })[ext] || 'audio/mpeg';
+}
+
+function makePad(name, fileId, duration, sourceName = '', fileSize = 0) {
+  return {
+    id: uid(), name, fileId, duration, sourceName, fileSize,
+    color: DEFAULT_COLOR,
+    volume: 1, startTime: 0, loop: false, fadeIn: 0, fadeOut: DEFAULT_FADE,
+    speed: 1, autoPlay: false, autoGap: 2,
+  };
+}
+
+function makeSetlist(name) {
+  return { id: uid(), name, items: [] };
+}
+
+/** Duração via metadados; se falhar, descodifica o ficheiro. */
+function probeDuration(blob, arrayBuffer) {
+  return new Promise((resolve) => {
+    const el = new Audio();
+    const url = URL.createObjectURL(blob);
+    let done = false;
+    const finish = async (d) => {
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      if (isFinite(d) && d > 0) return resolve(d);
+      try {
+        const ctx = new OfflineAudioContext(1, 1, 44100);
+        const buf = await ctx.decodeAudioData(arrayBuffer.slice(0));
+        resolve(buf.duration);
+      } catch { resolve(0); }
+    };
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => finish(el.duration);
+    el.onerror = () => finish(0);
+    setTimeout(() => finish(0), 6000);
+    el.src = url;
+    el.load();
+  });
+}
+
+/** Cada música importada passa a ser um pad e entra na setlist aberta. */
+async function importAudioFiles(fileList) {
+  const files = [...fileList].filter(isAudioFile);
+  if (!files.length) { toast('Nenhum ficheiro de áudio selecionado.'); return; }
+  const target = currentSetlist();
+  navigator.storage?.persist?.().catch(() => {});
+  toast(`A importar ${files.length} ficheiro(s)…`, 60000);
+  let ok = 0, reused = 0, already = 0;
+  const failed = [];
+  for (const f of files) {
+    // Música já importada (mesmo nome e tamanho)? Usa o pad que já existe.
+    const same = state.pads.find((p) => p.sourceName === f.name && p.fileSize === f.size);
+    if (same) {
+      if (target.items.some((i) => i.padId === same.id)) { already++; continue; }
+      target.items.push({ id: uid(), padId: same.id });
+      reused++;
+      continue;
+    }
+    try {
+      const data = await f.arrayBuffer();
+      const type = f.type || guessType(f.name);
+      const duration = await probeDuration(new Blob([data], { type }), data);
+      const fileId = uid();
+      await dbPut('blobs', fileId, { type, data, name: f.name });
+      const pad = makePad(f.name.replace(/\.[^.]+$/, ''), fileId, duration, f.name, f.size);
+      state.pads.push(pad);
+      target.items.push({ id: uid(), padId: pad.id });
+      ok++;
+    } catch (e) {
+      failed.push(f.name);
+    }
+  }
+  save();
+  render();
+  const parts = [];
+  if (ok) parts.push(`${ok} música(s) importada(s) para “${target.name}”.`);
+  if (reused) parts.push(`${reused} já existia(m) noutra setlist: foi usado o mesmo pad.`);
+  if (already) parts.push(`${already} já estava(m) nesta setlist.`);
+  if (failed.length) parts.push(`Falharam: ${failed.join(', ')}`);
+  toast(parts.join(' '), 5000);
+}
+
+const urlCache = new Map(); // fileId -> object URL
+
+async function padURL(pad) {
+  let url = urlCache.get(pad.fileId);
+  if (url) return url;
+  const rec = await dbGet('blobs', pad.fileId);
+  if (!rec) throw new Error('ficheiro de áudio em falta');
+  url = URL.createObjectURL(new Blob([rec.data], { type: rec.type }));
+  urlCache.set(pad.fileId, url);
+  return url;
+}
+
+function forgetURL(fileId) {
+  const url = urlCache.get(fileId);
+  if (url) URL.revokeObjectURL(url);
+  urlCache.delete(fileId);
+}
+
+/** Apaga a cópia guardada se nenhum pad a usa e nada a está a tocar. */
+function releaseFile(fileId) {
+  if (state.pads.some((p) => p.fileId === fileId)) return false;
+  if ([...audio.voices.values()].some((v) => v.fileId === fileId)) return false;
+  forgetURL(fileId);
+  dbDel('blobs', fileId).catch(() => {});
+  return true;
+}
+
+const setlistsUsing = (padId) => state.setlists.filter((s) => s.items.some((i) => i.padId === padId));
+const padsSharing = (pad) => state.pads.filter((p) => p.id !== pad.id && p.fileId === pad.fileId);
+
+/** Apaga o pad de todo o lado (sem perguntar). Devolve true se a música também foi apagada. */
+function deletePadNow(padId) {
+  const pad = padById(padId);
+  if (!pad) return false;
+  const v = audio.voices.get(padId);
+  if (v) hardStop(v);
+  state.pads = state.pads.filter((p) => p.id !== padId);
+  state.played = state.played.filter((id) => id !== padId);
+  for (const s of state.setlists) {
+    const before = s.items.findIndex((i) => i.padId === padId);
+    s.items = s.items.filter((i) => i.padId !== padId);
+    if (before >= 0 && ui.cursors[s.id] > before) ui.cursors[s.id]--;
+  }
+  if (ui.current?.padId === padId) ui.current = null;
+  return releaseFile(pad.fileId);
+}
+
+/**
+ * Remover um pad de uma setlist. Se não estiver em mais nenhuma setlist,
+ * o pad é apagado (e a música, se nenhum outro pad a usar).
+ */
+function removeItem(sid, itemId) {
+  const s = setlistById(sid);
+  const index = s ? s.items.findIndex((i) => i.id === itemId) : -1;
+  if (index < 0) return false;
+  const item = s.items[index];
+  const pad = padById(item.padId);
+  const elsewhere = state.setlists.some((x) => x.items.some((i) => i.padId === item.padId && i.id !== itemId));
+
+  if (elsewhere || !pad) {
+    s.items.splice(index, 1);
+    if (ui.cursors[sid] > index) ui.cursors[sid]--;
+    toast('Removido desta setlist (continua nas outras).');
+  } else {
+    const keepsMusic = padsSharing(pad).length > 0;
+    const msg = `Remover “${pad.name}”?\n\nNão está em mais nenhuma setlist, por isso o pad é apagado`
+      + (keepsMusic ? ' (a música continua guardada: é usada por outro pad).' : ' e a cópia da música também.');
+    if (!confirm(msg)) return false;
+    const freed = deletePadNow(pad.id);
+    toast(freed && pad.fileSize ? `Pad e música apagados (${mb(pad.fileSize)} libertados).` : 'Pad apagado.');
+  }
+  save();
+  render();
+  return true;
+}
+
+/** Apagar o pad de todas as setlists. */
+function deletePadEverywhere(padId) {
+  const pad = padById(padId);
+  if (!pad) return false;
+  const used = setlistsUsing(padId);
+  const keepsMusic = padsSharing(pad).length > 0;
+  const msg = `Apagar “${pad.name}” de todas as setlists?\n\nEstá em: ${used.map((s) => s.name).join(', ')}.`
+    + (keepsMusic ? '\nA música continua guardada (é usada por outro pad).' : '\nA cópia da música também será apagada.');
+  if (!confirm(msg)) return false;
+  const freed = deletePadNow(padId);
+  toast(freed && pad.fileSize ? `Pad e música apagados (${mb(pad.fileSize)} libertados).` : 'Pad apagado.');
+  save();
+  render();
+  return true;
+}
+
+/** Novo pad com as mesmas definições e a mesma música (sem cópia nova). */
+function clonePad(padId) {
+  const pad = padById(padId);
+  if (!pad) return null;
+  const copy = { ...pad, id: uid() };
+  state.pads.push(copy);
+  return copy;
+}
+
+/** Duplicar dentro da mesma setlist (logo a seguir ao original). */
+function duplicateInSetlist(sid, itemId) {
+  const s = setlistById(sid);
+  const i = s ? s.items.findIndex((x) => x.id === itemId) : -1;
+  if (i < 0) return null;
+  const copy = clonePad(s.items[i].padId);
+  const item = { id: uid(), padId: copy.id };
+  s.items.splice(i + 1, 0, item);
+  if (ui.cursors[sid] > i) ui.cursors[sid]++;
+  save();
+  render();
+  return { pad: copy, item };
+}
+
+/** Duplicar para outra setlist: pad novo (definições independentes), mesma música. */
+function duplicateToSetlist(padId, toSid) {
+  const to = setlistById(toSid);
+  const copy = clonePad(padId);
+  if (!to || !copy) return;
+  to.items.push({ id: uid(), padId: copy.id });
+  save();
+  render();
+  toast(`Duplicado para “${to.name}” como “${copy.name}”.`);
+}
+
+/** Adicionar o mesmo pad a outra setlist (as alterações valem em todas). */
+function addToSetlist(toSid, padId) {
+  const to = setlistById(toSid);
+  if (!to) return;
+  if (to.items.some((i) => i.padId === padId)) { toast(`Já está em “${to.name}”.`); return; }
+  to.items.push({ id: uid(), padId });
+  save();
+  render();
+  toast(`Adicionado a “${to.name}”.`);
+}
+
+/** Mover um item de uma setlist para outra. */
+function moveItem(fromSid, itemId, toSid) {
+  const from = setlistById(fromSid), to = setlistById(toSid);
+  if (!from || !to) return;
+  const i = from.items.findIndex((x) => x.id === itemId);
+  if (i < 0) return;
+  const [item] = from.items.splice(i, 1);
+  to.items.push(item);
+  if (ui.cursors[fromSid] > i) ui.cursors[fromSid]--;
+  save();
+  render();
+  toast(`Movido para “${to.name}”.`);
+}
+
+/** Mover um item uma posição para trás/frente dentro da setlist. */
+function moveItemBy(sid, itemId, offset) {
+  const s = setlistById(sid);
+  const i = s ? s.items.findIndex((x) => x.id === itemId) : -1;
+  const j = i + offset;
+  if (i < 0 || j < 0 || j >= s.items.length) return;
+  const nextId = s.items[nextIndex(sid)]?.id;
+  [s.items[i], s.items[j]] = [s.items[j], s.items[i]];
+  if (nextId) ui.cursors[sid] = s.items.findIndex((x) => x.id === nextId);
+  save();
+  render();
+}
+
+/**
+ * Substituir a música de um pad, mantendo definições e setlists.
+ * Se o pad estiver a tocar, continua com a música antiga até parar.
+ */
+async function replacePadAudio(padId, file) {
+  const pad = padById(padId);
+  if (!pad) return;
+  if (!isAudioFile(file)) { toast('O ficheiro escolhido não é de áudio.'); return; }
+  const oldFileId = pad.fileId;
+  const oldBase = (pad.sourceName || '').replace(/\.[^.]+$/, '');
+  try {
+    const same = state.pads.find((p) => p.sourceName === file.name && p.fileSize === file.size);
+    if (same && same.fileId === oldFileId) { toast('Esta já é a música do pad.'); return; }
+    if (same) {
+      pad.fileId = same.fileId;
+      pad.duration = same.duration;
+    } else {
+      toast('A importar…', 60000);
+      const data = await file.arrayBuffer();
+      const type = file.type || guessType(file.name);
+      const duration = await probeDuration(new Blob([data], { type }), data);
+      const fileId = uid();
+      await dbPut('blobs', fileId, { type, data, name: file.name });
+      pad.fileId = fileId;
+      pad.duration = duration;
+    }
+    if (!pad.name || pad.name === oldBase) pad.name = file.name.replace(/\.[^.]+$/, '');
+    pad.sourceName = file.name;
+    pad.fileSize = file.size;
+    if (pad.startTime > Math.max(0, pad.duration - 0.5)) pad.startTime = 0;
+    save();
+    releaseFile(oldFileId);
+    const playing = audio.voices.has(pad.id);
+    toast(playing ? 'Música substituída. A que está a tocar continua; a nova entra no próximo arranque.'
+                  : 'Música substituída.', 4500);
+    render();
+    if (ui.editingPadId === pad.id) openEditor(pad.id, ui.editorCtx);
+  } catch (e) {
+    toast('Não foi possível substituir: ' + e.message, 4000);
+  }
+}
+
+/** Apaga cópias de áudio que já nenhum pad usa (limpeza ao arrancar). */
+async function cleanupOrphans() {
+  const keys = await tx('blobs', 'readonly', (s) => s.getAllKeys());
+  const used = new Set(state.pads.map((p) => p.fileId));
+  for (const k of keys || []) if (!used.has(k)) await dbDel('blobs', k);
+}
+
+// =====================================================================
+// Motor de áudio
+// =====================================================================
+
+const audio = {
+  ctx: null,
+  master: null,
+  pool: [],               // { el, source, gain, voice, primed }
+  voices: new Map(),      // padId -> voice (no máximo uma)
+  unlocked: false,
+  silent: null,
+};
+
+/** WAV de silêncio, usado para "desbloquear" os elementos <audio> no iOS. */
+function silentWavURL() {
+  const sr = 8000, n = 800;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE');
+  w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+/**
+ * Tem de correr dentro de um gesto do utilizador (toque, clique, tecla).
+ * O iPad só deixa tocar som depois disso. Criamos um conjunto fixo de
+ * elementos <audio> e "tocamo-los" em silêncio: a partir daí podem tocar
+ * por programação (necessário para o auto-play da setlist).
+ */
+function unlockAudio(e) {
+  if (e && e.type === 'keydown' && e.key === 'Escape') return; // Esc não conta como gesto
+  if (navigator.userActivation && !navigator.userActivation.isActive) return;
+  if (audio.unlocked) {
+    if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
+    primeSlots();
+    return;
+  }
+  audio.unlocked = true;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  audio.ctx = new Ctx();
+  audio.master = audio.ctx.createGain();
+  audio.master.gain.value = state.masterVolume;
+  audio.master.connect(audio.ctx.destination);
+
+  audio.silent = silentWavURL();
+  for (let i = 0; i < POOL_SIZE; i++) {
+    const el = new Audio();
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    const source = audio.ctx.createMediaElementSource(el);
+    const gain = audio.ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(audio.master);
+    audio.pool.push({ el, source, gain, voice: null, primed: false });
+  }
+  primeSlots();
+  audio.ctx.resume().catch(() => {});
+  requestWakeLock();
+}
+
+/** Toca silêncio em cada elemento livre ainda não desbloqueado. */
+function primeSlots() {
+  for (const slot of audio.pool) {
+    if (slot.primed || slot.voice) continue;
+    slot.el.src = audio.silent;
+    const p = slot.el.play();
+    if (p) {
+      p.then(() => { slot.primed = true; if (!slot.voice) slot.el.pause(); }).catch(() => {});
+    }
+  }
+}
+
+function acquireSlot() {
+  let slot = audio.pool.find((s) => !s.voice);
+  if (!slot) {
+    slot = audio.pool.reduce((a, b) => (a.voice.startedAt <= b.voice.startedAt ? a : b));
+    hardStop(slot.voice);
+  }
+  return slot;
+}
+
+function waitFor(el, eventName, timeout = 5000) {
+  return new Promise((resolve, reject) => {
+    const ok = () => { cleanup(); resolve(); };
+    const err = () => { cleanup(); reject(new Error('não foi possível ler o áudio')); };
+    const timer = setTimeout(() => { cleanup(); reject(new Error('tempo esgotado a carregar o áudio')); }, timeout);
+    function cleanup() {
+      clearTimeout(timer);
+      el.removeEventListener(eventName, ok);
+      el.removeEventListener('error', err);
+    }
+    el.addEventListener(eventName, ok);
+    el.addEventListener('error', err);
+  });
+}
+
+/** Rampa de volume com curva quadrática (soa mais natural do que linear). */
+function ramp(param, target, duration) {
+  const now = audio.ctx.currentTime;
+  const from = param.value;
+  param.cancelScheduledValues(now);
+  if (duration <= 0.01) { param.setValueAtTime(target, now); return; }
+  const n = 64;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const s = target > from ? t * t : 1 - (1 - t) * (1 - t);
+    curve[i] = from + (target - from) * s;
+  }
+  try {
+    param.setValueCurveAtTime(curve, now, duration);
+  } catch {
+    param.setValueAtTime(from, now);
+    param.linearRampToValueAtTime(target, now + duration);
+  }
+}
+
+/** Velocidade: muda o andamento mantendo o tom. */
+function applySpeed(v, pad) {
+  if (!v || !pad) return;
+  const el = v.slot.el;
+  const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
+  el.preservesPitch = true;
+  el.webkitPreservesPitch = true;
+  el.mozPreservesPitch = true;
+  el.defaultPlaybackRate = rate;
+  el.playbackRate = rate;
+}
+
+async function playPad(pad, sid = null) {
+  unlockAudio();
+  // Só um pad de cada vez: o que estiver a tocar (ou em fade) termina já.
+  for (const v of [...audio.voices.values()]) hardStop(v);
+
+  const slot = acquireSlot();
+  const voice = {
+    padId: pad.id, fileId: pad.fileId, slot,
+    loop: pad.loop,
+    startTime: Math.max(0, pad.startTime || 0),
+    stopping: false,
+    paused: false,
+    started: false,
+    stopTimer: null,
+    fadeUntil: 0,
+    startedAt: performance.now(),
+    sid,                       // setlist de onde foi tocado (destaque no separador)
+  };
+  slot.voice = voice;
+  audio.voices.set(pad.id, voice);
+  render();
+
+  const el = slot.el;
+  const stillCurrent = () => audio.voices.get(pad.id) === voice;
+
+  try {
+    const url = await padURL(pad);
+    if (!stillCurrent()) return;
+    el.onended = null;
+    el.onerror = null;
+    el.pause();
+    el.loop = voice.loop && voice.startTime < 0.05; // loop nativo quando começa do início
+    el.src = url;
+    el.load();
+    try {
+      if (el.readyState < 1) await waitFor(el, 'loadedmetadata', 4000);
+    } catch {
+      await el.play();
+      if (el.readyState < 1) await waitFor(el, 'loadedmetadata', 4000);
+    }
+    if (!stillCurrent()) return;
+
+    if (isFinite(el.duration) && el.duration > 0 && Math.abs((pad.duration || 0) - el.duration) > 0.5) {
+      pad.duration = el.duration;
+      save();
+    }
+    if (voice.startTime > 0 && voice.startTime < (el.duration || Infinity)) {
+      el.currentTime = voice.startTime;
+    }
+
+    applySpeed(voice, pad);
+    voice.started = true;
+    el.onended = () => onEnded(voice);
+    el.onerror = () => { if (stillCurrent()) { hardStop(voice); toast(`Erro ao tocar “${pad.name}”`); } };
+    await el.play();
+    if (!stillCurrent()) return;
+    applySpeed(voice, pad); // alguns browsers repõem a velocidade ao arrancar
+
+    const g = slot.gain.gain;
+    g.cancelScheduledValues(audio.ctx.currentTime);
+    if (pad.fadeIn > 0) {
+      g.setValueAtTime(0, audio.ctx.currentTime);
+      ramp(g, pad.volume, pad.fadeIn);
+      voice.fadeUntil = audio.ctx.currentTime + pad.fadeIn;
+    } else {
+      g.setValueAtTime(pad.volume, audio.ctx.currentTime);
+    }
+    render();
+  } catch (e) {
+    if (stillCurrent()) hardStop(voice);
+    toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
+  }
+}
+
+function onEnded(voice) {
+  if (audio.voices.get(voice.padId) !== voice || voice.stopping) return;
+  if (voice.loop) {
+    voice.slot.el.currentTime = voice.startTime;
+    voice.slot.el.play().catch(() => hardStop(voice));
+    return;
+  }
+  hardStop(voice);
+  padFinished(voice.padId);
+}
+
+/**
+ * Fade-out. Se já estiver em fade e `escalate`, corta de imediato.
+ * Terminar uma música com fade-out conta como "a música acabou": se o pad
+ * seguinte da setlist tiver auto-play, arranca a seguir.
+ */
+function stopPad(padId, fade, escalate = true) {
+  const v = audio.voices.get(padId);
+  if (!v) return;
+  if (v.stopping) { if (escalate) endByFade(v); return; }
+  if (!audio.ctx || fade <= 0.01 || v.slot.el.paused) { endByFade(v); return; }
+  v.stopping = true;
+  ramp(v.slot.gain.gain, 0, fade);
+  v.stopTimer = setTimeout(() => endByFade(v), fade * 1000 + 40);
+  render();
+}
+
+function endByFade(v) {
+  const wasCurrent = audio.voices.get(v.padId) === v;
+  hardStop(v);
+  if (wasCurrent) padFinished(v.padId);
+}
+
+function hardStop(v) {
+  clearTimeout(v.stopTimer);
+  if (audio.voices.get(v.padId) === v) audio.voices.delete(v.padId);
+  const { el, gain } = v.slot;
+  el.onended = null;
+  el.onerror = null;
+  el.pause();
+  if (audio.ctx) {
+    gain.gain.cancelScheduledValues(audio.ctx.currentTime);
+    gain.gain.setValueAtTime(0, audio.ctx.currentTime);
+  }
+  if (v.slot.voice === v) v.slot.voice = null;
+  if (v.started && !state.played.includes(v.padId)) { state.played.push(v.padId); save(); }
+  if (v.fileId) releaseFile(v.fileId); // música substituída enquanto tocava? apaga-a agora
+  render();
+}
+
+const currentVoice = () => [...audio.voices.values()][0] || null;
+
+/** Duração do fade-out do pad (5 s por omissão se estiver a 0). */
+const fadeTimeOf = (pad) => (pad && pad.fadeOut > 0 ? pad.fadeOut : DEFAULT_FADE);
+
+/**
+ * Tecla de atalho de um pad: se está em pausa retoma; se está a tocar faz
+ * fade-out; senão começa já (e o anterior pára de imediato).
+ */
+function togglePad(pad, immediate = false) {
+  const v = audio.voices.get(pad.id);
+  if (v && v.paused) resumeVoice(v);
+  else if (v) stopPad(pad.id, immediate ? 0 : fadeTimeOf(pad));
+  else { cancelAuto(); ui.current = null; playPad(pad); }
+}
+
+function pauseVoice(v) {
+  if (!v || v.paused) return;
+  if (v.stopping) { hardStop(v); return; }
+  v.slot.el.pause();
+  v.paused = true;
+  render();
+}
+
+function resumeVoice(v) {
+  if (!v || !v.paused) return;
+  unlockAudio();
+  v.paused = false;
+  v.slot.el.play().then(() => applySpeed(v, padById(v.padId))).catch(() => hardStop(v));
+  render();
+}
+
+/** ▶: retoma a pausa; senão faz GO na setlist aberta. */
+function transportPlay() {
+  const v = currentVoice();
+  if (v && v.paused) { resumeVoice(v); return; }
+  if (v) return;
+  go(ui.view);
+}
+
+function transportPause() {
+  const v = currentVoice();
+  if (!v) return;
+  if (v.paused) resumeVoice(v); else pauseVoice(v);
+}
+
+/** ◣: fade-out do que está a tocar. Repetir = corte imediato. */
+function fadeOutCurrent() {
+  cancelAuto();
+  for (const v of [...audio.voices.values()]) stopPad(v.padId, fadeTimeOf(padById(v.padId)));
+  render();
+}
+
+/** ■: corte imediato. */
+function stopAllNow() {
+  cancelAuto();
+  ui.current = null;
+  for (const v of [...audio.voices.values()]) hardStop(v);
+  render();
+}
+
+/** Volume ao vivo (a partir do editor). */
+function updateLiveVolume(pad) {
+  const v = audio.voices.get(pad.id);
+  if (!v || v.stopping || !audio.ctx) return;
+  if (audio.ctx.currentTime < v.fadeUntil) return;
+  const g = v.slot.gain.gain;
+  g.cancelScheduledValues(audio.ctx.currentTime);
+  g.setTargetAtTime(pad.volume, audio.ctx.currentTime, 0.02);
+}
+
+function setMasterVolume(value) {
+  state.masterVolume = value;
+  if (audio.master) audio.master.gain.setTargetAtTime(value, audio.ctx.currentTime, 0.02);
+  save();
+}
+
+// Manter o ecrã ligado (o som pára se o iPad bloquear).
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      await navigator.wakeLock.request('screen');
+    }
+  } catch { /* não suportado ou recusado */ }
+}
+
+// =====================================================================
+// Setlists: GO e auto-play
+// =====================================================================
+
+const nextIndex = (sid) => ui.cursors[sid] || 0;
+
+function cancelAuto() {
+  clearTimeout(ui.autoTimer);
+  ui.autoTimer = null;
+  ui.countdownEnd = null;
+  ui.countdownItemId = null;
+}
+
+function go(sid) {
+  const s = setlistById(sid);
+  if (!s) return;
+  const i = nextIndex(sid);
+  if (i >= s.items.length) { toast('Fim da setlist. Usa ⏮ para voltar ao início.'); return; }
+  playItem(sid, i);
+}
+
+function playItem(sid, index) {
+  const s = setlistById(sid);
+  if (!s || index < 0 || index >= s.items.length) return;
+  unlockAudio();
+  cancelAuto();
+  const item = s.items[index];
+  ui.cursors[sid] = index + 1;
+  const pad = padById(item.padId);
+  if (!pad) { render(); return; }
+  ui.current = { setlistId: sid, itemId: item.id, padId: pad.id };
+  playPad(pad, sid);
+  render();
+}
+
+function padFinished(padId) {
+  if (!ui.current || ui.current.padId !== padId) return;
+  const sid = ui.current.setlistId;
+  ui.current = null;
+  const s = setlistById(sid);
+  const nextItem = s && s.items[nextIndex(sid)];
+  const nextPad = nextItem && padById(nextItem.padId);
+  // Auto-play é uma opção do pad seguinte: arranca sozinho quando o anterior termina.
+  if (nextPad && nextPad.autoPlay) {
+    const gap = clamp(Number(nextPad.autoGap) || 0, 0, 60);
+    ui.countdownEnd = performance.now() + gap * 1000;
+    ui.countdownItemId = nextItem.id;
+    ui.autoTimer = setTimeout(() => {
+      ui.countdownEnd = null;
+      ui.countdownItemId = null;
+      go(sid);
+    }, gap * 1000);
+    startTicker();
+  }
+  render();
+}
+
+function newSetlist() {
+  let n = state.setlists.length + 1;
+  while (state.setlists.some((s) => s.name === `Setlist ${n}`)) n++;
+  const s = makeSetlist(`Setlist ${n}`);
+  state.setlists.push(s);
+  ui.view = s.id;
+  save();
+  render();
+}
+
+function deleteSetlist(sid) {
+  const s = setlistById(sid);
+  if (!s) return;
+  if (state.setlists.length === 1) { toast('Tem de existir pelo menos uma setlist.'); return; }
+  const onlyHere = [...new Set(s.items.map((i) => i.padId))]
+    .filter((pid) => !state.setlists.some((x) => x.id !== sid && x.items.some((i) => i.padId === pid)));
+  let msg = `Apagar a setlist “${s.name}”?`;
+  if (onlyHere.length) {
+    msg += `\n\n${onlyHere.length} pad(s) só existem nesta setlist e também serão apagados`
+      + ' (com as músicas, se nenhum outro pad as usar).';
+  }
+  if (!confirm(msg)) return;
+  state.setlists = state.setlists.filter((x) => x.id !== sid);
+  for (const pid of onlyHere) deletePadNow(pid);
+  if (ui.current?.setlistId === sid) { cancelAuto(); ui.current = null; }
+  ui.view = state.setlists[0].id;
+  save();
+  render();
+}
+
+/**
+ * Limpar a setlist: remove todos os pads dela. Os pads que só existiam
+ * aqui são apagados (e as músicas, se nenhum outro pad as usar).
+ */
+function clearSetlist(sid) {
+  const s = setlistById(sid);
+  if (!s || !s.items.length) return;
+  const onlyHere = [...new Set(s.items.map((i) => i.padId))]
+    .filter((pid) => !state.setlists.some((x) => x.id !== sid && x.items.some((i) => i.padId === pid)));
+  const inOthers = new Set(s.items.map((i) => i.padId)).size - onlyHere.length;
+  let msg = `Limpar a setlist “${s.name}”? Vai ficar vazia.`;
+  if (onlyHere.length) msg += `\n\n${onlyHere.length} pad(s) só existem aqui e serão apagados (com as músicas, se nenhum outro pad as usar).`;
+  if (inOthers) msg += `\n${inOthers} pad(s) continuam nas outras setlists.`;
+  if (!confirm(msg)) return;
+  const playing = currentVoice();
+  if (playing && playing.sid === sid) stopAllNow();
+  s.items = [];
+  ui.cursors[sid] = 0;
+  if (ui.current?.setlistId === sid) { cancelAuto(); ui.current = null; }
+  let freed = 0;
+  for (const pid of onlyHere) if (deletePadNow(pid)) freed++;
+  save();
+  render();
+  toast(`Setlist limpa.${freed ? ` ${freed} música(s) apagada(s) da app.` : ''}`);
+}
+
+// =====================================================================
+// Interface
+// =====================================================================
+
+function render() {
+  if (ui.dragging) return; // não reconstruir a página a meio de um arrasto
+  if (!setlistById(ui.view)) ui.view = state.setlists[0]?.id;
+  try { localStorage.setItem('palco-view', ui.view); } catch {}
+  document.body.classList.toggle('reordering', ui.reorder);
+  const rb = $('#btn-reorder');
+  if (rb) rb.textContent = ui.reorder ? '✓ Concluir' : '✎ Editar';
+  const cv = currentVoice();
+  $('#t-play').classList.toggle('on', !!cv && !cv.paused && !cv.stopping);
+  $('#t-pause').classList.toggle('on', !!cv && !!cv.paused);
+  $('#t-fade').classList.toggle('on', !!cv && !!cv.stopping);
+  renderTabs();
+  renderSetlist(currentSetlist());
+  updateTimeline();
+  startTicker();
+}
+
+function renderTabs() {
+  const liveSid = currentVoice()?.sid;
+  // atraso negativo: a animação continua no mesmo ponto quando o separador é redesenhado
+  const phase = `--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s`;
+  $('#tabs').innerHTML = [
+    ...state.setlists.map((s) => {
+      const live = s.id === liveSid;
+      return `<button class="tab ${ui.view === s.id ? 'active' : ''} ${live ? 'live' : ''}" data-view="${s.id}"
+        ${live ? `style="${phase}" title="Está a tocar um pad desta setlist"` : ''}><span class="tab-name">♫ ${esc(s.name)}</span><span class="tab-count">${s.items.length} ${s.items.length === 1 ? 'música' : 'músicas'}</span></button>`;
+    }),
+    `<button class="tab add" data-view="new">＋ Setlist</button>`,
+  ].join('');
+}
+
+function tileHTML(item, index, s) {
+  const p = padById(item.padId);
+  if (!p) return '';
+  const v = audio.voices.get(p.id);
+  const played = !v && state.played.includes(p.id);
+  const isNext = index === nextIndex(s.id);
+  const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '',
+    played ? 'played' : '', isNext ? 'next' : ''].join(' ');
+  const speed = Number(p.speed) || 1;
+  const rate = speed;
+  return `
+    <button class="${cls}" data-item="${item.id}" data-pad="${p.id}" data-index="${index}"
+            style="--c:${COLORS[p.color] || COLORS.blue}">
+      <div class="pad-top">
+        <span class="pad-num">${index + 1}</span>
+        <span class="pad-name">${esc(p.name)}</span>
+      </div>
+      <div>
+        <div class="pad-meta">
+          ${p.loop ? '<span title="Loop">⟲</span>' : ''}
+          ${p.startTime > 0 ? '<span title="Ponto de início">⇥</span>' : ''}
+          ${speed !== 1 ? `<span class="fx-tag" title="Velocidade">${Math.round(speed * 100)}%</span>` : ''}
+          ${p.autoPlay ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.autoGap ? ' ' + p.autoGap + 's' : ''}</span>` : ''}
+          ${ui.countdownEnd && ui.countdownItemId === item.id ? '<span id="countdown" class="countdown-tag"></span>' : ''}
+          <span class="fade-tag">fade…</span>
+          ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
+          ${played ? '<span class="played-tag">Played</span>' : ''}
+          <span class="time" data-time="${p.id}">${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
+        </div>
+        <div class="bar"><div class="fill" data-fill="${p.id}"></div></div>
+      </div>
+    </button>`;
+}
+
+function renderSetlist(s) {
+  if (!s) return;
+  $('#main').innerHTML = `
+    <div class="grid">
+      ${s.items.map((item, i) => tileHTML(item, i, s)).join('')}
+      <button class="pad-add" data-act="add-music" title="Importar música(s) para esta setlist" aria-label="Importar música">
+        <svg viewBox="0 0 24 24"><path d="M10.5 3h3v7.5H21v3h-7.5V21h-3v-7.5H3v-3h7.5z"/></svg>
+      </button>
+    </div>
+    ${s.items.length ? '' : `<p class="empty-hint">Setlist vazia. Toca no <strong>+</strong> para escolher músicas da app Ficheiros — cada música passa a ser um pad. No Mac também podes arrastar ficheiros de áudio para aqui.</p>`}
+    <div class="sl-foot">
+      <span class="hint">${ui.reorder
+        ? 'Modo edição: toque = editar · manter e arrastar = mudar de lugar'
+        : 'Toque: tocar (o anterior pára) · Toque no que está a tocar: fade-out · Toque longo: editar'}</span>
+      <span class="spacer"></span>
+      <button class="btn" data-act="rename-setlist">Renomear setlist</button>
+      ${s.items.length ? '<button class="btn danger" data-act="clear-setlist">Limpar pads da setlist</button>' : ''}
+      <button class="btn danger" data-act="delete-setlist">Apagar setlist</button>
+    </div>`;
+}
+
+// ---------- Timeline (barra inferior) ----------
+
+function placeElapsed(fraction) {
+  const label = $('#tl-elapsed');
+  label.style.left = `calc(${fraction} * (100% - 24px) + 12px)`;
+  $('#tl').style.setProperty('--p', (fraction * 100).toFixed(2) + '%');
+}
+
+function updateTimeline() {
+  const tl = $('#tl');
+  const v = currentVoice();
+  const pad = v && padById(v.padId);
+  if (!v || !pad) {
+    tl.disabled = true;
+    tl.value = 0;
+    $('#tl-elapsed').textContent = '0:00';
+    $('#tl-remaining').textContent = '';
+    placeElapsed(0);
+    return;
+  }
+  tl.disabled = false;
+  if (ui.scrubbing) return;
+  const el = v.slot.el;
+  const dur = pad.duration || el.duration || 0;
+  const pos = el.currentTime || 0;
+  const frac = dur ? clamp(pos / dur, 0, 1) : 0;
+  tl.value = Math.round(frac * 1000);
+  $('#tl-elapsed').textContent = fmt(pos);
+  $('#tl-remaining').textContent = '-' + fmt((dur - pos) / (el.playbackRate || 1));
+  placeElapsed(frac);
+}
+
+function scrubPreview() {
+  const v = currentVoice();
+  const pad = v && padById(v.padId);
+  if (!pad) return;
+  ui.scrubbing = true;
+  const tl = $('#tl');
+  const dur = pad.duration || v.slot.el.duration || 0;
+  const frac = Number(tl.value) / 1000;
+  $('#tl-elapsed').textContent = fmt(frac * dur);
+  $('#tl-remaining').textContent = '-' + fmt((dur - frac * dur) / (v.slot.el.playbackRate || 1));
+  placeElapsed(frac);
+}
+
+function scrubCommit() {
+  const v = currentVoice();
+  const pad = v && padById(v.padId);
+  ui.scrubbing = false;
+  if (!pad) return;
+  const dur = pad.duration || v.slot.el.duration || 0;
+  v.slot.el.currentTime = clamp((Number($('#tl').value) / 1000) * dur, 0, Math.max(0, dur - 0.05));
+  updateTimeline();
+}
+
+// ---------- Atualização contínua (barras e tempos) ----------
+
+let rafId = 0;
+function startTicker() {
+  if (!rafId) rafId = requestAnimationFrame(tick);
+}
+function tick() {
+  rafId = 0;
+  for (const [padId, v] of audio.voices) {
+    const pad = padById(padId);
+    if (!pad) continue;
+    const el = v.slot.el;
+    const pos = el.currentTime || 0;
+    const dur = pad.duration || el.duration || 0;
+    const timeText = '-' + fmt(Math.max(0, dur - pos) / (el.playbackRate || 1));
+    const width = (dur ? clamp(pos / dur, 0, 1) * 100 : 0) + '%';
+    document.querySelectorAll(`[data-time="${padId}"]`).forEach((e) => { e.textContent = timeText; });
+    document.querySelectorAll(`[data-fill="${padId}"]`).forEach((e) => { e.style.width = width; });
+  }
+  updateTimeline();
+  const cd = $('#countdown');
+  if (cd) {
+    cd.textContent = ui.countdownEnd
+      ? `em ${Math.max(0, (ui.countdownEnd - performance.now()) / 1000).toFixed(1)} s` : '';
+  }
+  if (audio.voices.size || ui.countdownEnd) startTicker();
+}
+
+// ---------- Toque / toque longo ----------
+
+function setupPress(root, selector, onTap, onLong) {
+  let timer = null, target = null, sx = 0, sy = 0, longFired = false;
+  const cancel = () => { clearTimeout(timer); timer = null; target = null; };
+
+  root.addEventListener('pointerdown', (e) => {
+    if (ui.reorder) return;
+    const el = e.target.closest(selector);
+    if (!el || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    target = el; sx = e.clientX; sy = e.clientY; longFired = false;
+    timer = setTimeout(() => {
+      timer = null;
+      longFired = true;
+      const t = target;
+      target = null;
+      if (navigator.vibrate) navigator.vibrate(10);
+      onLong(t, e);
+    }, LONG_PRESS_MS);
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel();
+  });
+  root.addEventListener('pointerup', (e) => {
+    if (!timer) return;
+    const el = target;
+    cancel();
+    if (!longFired && el) onTap(el, e);
+  });
+  root.addEventListener('pointercancel', cancel);
+  root.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest(selector);
+    if (!el) return;
+    e.preventDefault();
+    if (ui.reorder) return;
+    if (longFired) return;
+    cancel();
+    longFired = true;
+    onLong(el, e);
+  });
+}
+
+// ---------- Modo Editar: toque edita, manter e arrastar reordena ----------
+
+function setupReorder(root, selector, idKey, onDone, onTap) {
+  let drag = null;
+  const scroller = $('#main');
+  const HOLD_MS = 250;   // toque: manter ~¼ s antes de arrastar (deslizar logo = scroll)
+
+  const lift = () => {
+    drag.lifted = true;
+    ui.dragging = true;
+    drag.el.classList.add('lifted');
+    try { drag.el.setPointerCapture(drag.pointerId); } catch {}
+    if (navigator.vibrate) navigator.vibrate(10);
+  };
+
+  const finish = () => {
+    if (!drag) return;
+    const { el, lifted } = drag;
+    clearTimeout(drag.holdTimer);
+    drag = null;
+    if (!lifted) return;
+    el.style.transform = '';
+    el.classList.remove('lifted');
+    ui.dragging = false;
+    onDone([...root.querySelectorAll(selector)].map((x) => x.dataset[idKey]));
+  };
+
+  root.addEventListener('pointerdown', (e) => {
+    if (!ui.reorder || drag) return;
+    const el = e.target.closest(selector);
+    if (!el || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const r = el.getBoundingClientRect();
+    drag = {
+      el, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY,
+      offX: e.clientX - r.left, offY: e.clientY - r.top,
+      mouse: e.pointerType === 'mouse', lifted: false, moved: false, holdTimer: null,
+    };
+    if (!drag.mouse) drag.holdTimer = setTimeout(() => { if (drag && !drag.moved) lift(); }, HOLD_MS);
+  });
+
+  root.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dist = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+    if (!drag.lifted) {
+      if (dist < 6) return;
+      drag.moved = true;
+      if (drag.mouse) lift();
+      else { clearTimeout(drag.holdTimer); drag = null; return; } // deslizou: é scroll
+    }
+    e.preventDefault();
+    const { el } = drag;
+
+    const over = document.elementsFromPoint(e.clientX, e.clientY)
+      .map((x) => x.closest && x.closest(selector))
+      .find((x) => x && x !== el && root.contains(x));
+    if (over) {
+      const items = [...root.querySelectorAll(selector)];
+      if (items.indexOf(el) < items.indexOf(over)) over.after(el); else over.before(el);
+    }
+
+    el.style.transform = 'none';
+    const r = el.getBoundingClientRect();
+    el.style.transform = `translate(${e.clientX - drag.offX - r.left}px, ${e.clientY - drag.offY - r.top}px) scale(1.04)`;
+
+    const m = scroller.getBoundingClientRect();
+    if (e.clientY < m.top + 50) scroller.scrollTop -= 14;
+    else if (e.clientY > m.bottom - 50) scroller.scrollTop += 14;
+  });
+
+  root.addEventListener('pointerup', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.lifted && !drag.moved) {
+      const el = drag.el;
+      clearTimeout(drag.holdTimer);
+      drag = null;
+      onTap(el);
+      return;
+    }
+    finish();
+  });
+  root.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.pointerId) finish(); });
+}
+
+// Durante um arrasto por toque, impedir o scroll da página.
+document.addEventListener('touchmove', (e) => { if (ui.dragging) e.preventDefault(); }, { passive: false });
+
+function toggleReorder() {
+  ui.reorder = !ui.reorder;
+  if (ui.reorder) {
+    toast('Modo Editar: toque = editar o pad · manter e arrastar = mudar de lugar. A reprodução não é afetada.', 5000);
+  }
+  render();
+}
+
+// ---------- Folha de opções ----------
+
+function showSheet(title, actions) {
+  const d = $('#sheet');
+  d.innerHTML = `
+    <div class="sheet">
+      ${title ? `<div class="sheet-title">${esc(title)}</div>` : ''}
+      ${actions.map((a, i) => `<button class="btn ${a.danger ? 'danger' : ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}
+      <button class="btn" data-i="-1">Cancelar</button>
+    </div>`;
+  d.onclick = (e) => {
+    if (e.target === d) { d.close(); return; }
+    const b = e.target.closest('[data-i]');
+    if (!b) return;
+    d.close();
+    const a = actions[Number(b.dataset.i)];
+    if (a) a.fn();
+  };
+  if (!d.open) d.showModal();
+}
+
+/** Escolher a setlist de destino (excluindo `excludeId`). */
+function pickSetlist(title, excludeId, onPick) {
+  const options = state.setlists.filter((s) => s.id !== excludeId);
+  if (!options.length) { toast('Não há outra setlist. Cria uma com “＋ Setlist”.'); return; }
+  showSheet(title, options.map((s) => ({ label: s.name, fn: () => onPick(s) })));
+}
+
+// ---------- Editor de pad ----------
+
+function openEditor(padId, ctx) {
+  const pad = padById(padId);
+  if (!pad) return;
+  ctx = ctx || { sid: ui.view, itemId: currentSetlist().items.find((i) => i.padId === padId)?.id };
+  ui.editingPadId = padId;
+  ui.editorCtx = ctx;
+  const d = $('#editor');
+  const maxStart = Math.max(0.1, (pad.duration || 0) - 0.5).toFixed(1);
+  const range = (name, min, max, step, value) =>
+    `<input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${value}"><output data-out="${name}"></output>`;
+  const used = setlistsUsing(pad.id);
+  const sharing = padsSharing(pad).length;
+  const inSeveral = used.length > 1;
+
+  d.innerHTML = `
+    <form method="dialog">
+      <div class="dlg-head">
+        <strong>Editar pad</strong>
+        <button class="btn" value="close">Fechar</button>
+      </div>
+      <div class="dlg-body compact">
+        <label class="field"><span>Nome</span><input name="name" value="${esc(pad.name)}" autocomplete="off"></label>
+        <div class="field"><span>Cor</span><div class="swatches">
+          ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
+        </div></div>
+        <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
+        <label class="field with-mini"><span>Velocidade</span>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}
+          <button type="button" class="mini" data-ed="resetfx" title="Repor 100%">↺</button></label>
+        <div class="field auto-row">
+          <label class="inline" title="Este pad começa sozinho quando a música anterior da setlist termina (ou faz fade-out)">
+            <input type="checkbox" name="autoPlay" ${pad.autoPlay ? 'checked' : ''}> Arrancar sozinho</label>
+          <span class="inline grow"><span class="lbl">Intervalo</span>${range('autoGap', 0, 30, 1, pad.autoGap || 0)}</span>
+        </div>
+        <label class="field"><span>Início</span>${range('startTime', 0, maxStart, 0.1, pad.startTime)}</label>
+        <div class="field"><span></span><div class="inline">
+          <button type="button" class="btn sm" data-ed="usepos">Usar posição atual</button>
+          <button type="button" class="btn sm" data-ed="zero">0:00</button>
+          <label class="inline loop-lbl"><input type="checkbox" name="loop" ${pad.loop ? 'checked' : ''}> Repetir (loop)</label>
+        </div></div>
+        <label class="field"><span>Fade-in</span>${range('fadeIn', 0, 10, 0.5, pad.fadeIn)}</label>
+        <label class="field"><span>Fade-out</span>${range('fadeOut', 0, 10, 0.5, pad.fadeOut)}</label>
+        <div class="info-line">${fmt(pad.duration)}${pad.fileSize ? ` · ${mb(pad.fileSize)}` : ''} · Setlists: ${used.map((s) => esc(s.name)).join(', ')}${sharing ? ` · música partilhada com ${sharing} pad(s)` : ''}</div>
+        <div class="row-btns">
+          <button type="button" class="btn" data-ed="replace">Substituir música…</button>
+          <button type="button" class="btn" data-ed="moveto">Mover para setlist…</button>
+          <button type="button" class="btn" data-ed="addto">Copiar para setlist…</button>
+        </div>
+        <div class="row-btns">
+          <button type="button" class="btn danger" data-ed="remove">${inSeveral ? 'Remover desta setlist' : 'Apagar pad'}</button>
+          ${inSeveral ? '<button type="button" class="btn danger" data-ed="deleteall">Apagar de todas</button>' : ''}
+        </div>
+      </div>
+    </form>`;
+
+  const form = d.querySelector('form');
+  const outputs = () => {
+    d.querySelector('[data-out="volume"]').textContent = Math.round(pad.volume * 100) + '%';
+    d.querySelector('[data-out="speed"]').textContent = Math.round((pad.speed || 1) * 100) + '%';
+    d.querySelector('[data-out="startTime"]').textContent = fmt(pad.startTime);
+    d.querySelector('[data-out="fadeIn"]').textContent = Number(pad.fadeIn).toFixed(1) + ' s';
+    d.querySelector('[data-out="fadeOut"]').textContent = Number(pad.fadeOut).toFixed(1) + ' s';
+    d.querySelector('[data-out="autoGap"]').textContent = (pad.autoGap || 0) + ' s';
+    d.querySelector('[name="autoGap"]').disabled = !pad.autoPlay;
+  };
+  outputs();
+
+  const live = () => audio.voices.get(pad.id);
+  const onField = (e) => {
+    const t = e.target;
+    if (!t.name) return;
+    switch (t.name) {
+      case 'name': pad.name = t.value; break;
+      case 'volume': pad.volume = Number(t.value) / 100; updateLiveVolume(pad); break;
+      case 'speed': pad.speed = Number(t.value) / 100; applySpeed(live(), pad); break;
+      case 'startTime': pad.startTime = Number(t.value); break;
+      case 'loop': pad.loop = t.checked; break;
+      case 'fadeIn': pad.fadeIn = Number(t.value); break;
+      case 'autoPlay': pad.autoPlay = t.checked; break;
+      case 'autoGap': pad.autoGap = Number(t.value); break;
+      case 'fadeOut': pad.fadeOut = Number(t.value); break;
+      default: return;
+    }
+    outputs();
+    save();
+    render();
+  };
+  form.addEventListener('input', onField);
+  form.addEventListener('change', onField);
+
+  form.addEventListener('click', (e) => {
+    const sw = e.target.closest('[data-color]');
+    if (sw) {
+      pad.color = sw.dataset.color;
+      d.querySelectorAll('.swatch').forEach((x) => x.classList.toggle('sel', x === sw));
+      save(); render();
+      return;
+    }
+    const b = e.target.closest('button[data-ed]');
+    if (!b) return;
+    const s = setlistById(ctx.sid);
+    const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
+    switch (b.dataset.ed) {
+      case 'resetfx':
+        pad.speed = 1;
+        form.elements.speed.value = 100;
+        applySpeed(live(), pad);
+        outputs(); save(); render();
+        break;
+      case 'usepos': {
+        const v = live();
+        if (!v) { toast('Toca o pad primeiro.'); return; }
+        pad.startTime = Math.round(v.slot.el.currentTime * 10) / 10;
+        form.elements.startTime.value = pad.startTime;
+        outputs(); save(); render();
+        break;
+      }
+      case 'zero':
+        pad.startTime = 0;
+        form.elements.startTime.value = 0;
+        outputs(); save(); render();
+        break;
+      case 'replace':
+        ui.replaceTarget = pad.id;
+        $('#replace-input').click();
+        break;
+      case 'moveto':
+        pickSetlist('Mover para a setlist:', ctx.sid, (t) => { moveItem(ctx.sid, ctx.itemId, t.id); d.close(); });
+        break;
+      case 'addto':
+        pickSetlist('Copiar para setlist (o mesmo pad — alterações valem em todas):', ctx.sid, (t) => { addToSetlist(t.id, pad.id); openEditor(pad.id, ctx); });
+        break;
+      case 'remove':
+        if (removeItem(ctx.sid, ctx.itemId)) d.close();
+        break;
+      case 'deleteall':
+        if (deletePadEverywhere(pad.id)) d.close();
+        break;
+    }
+  });
+
+  d.onclick = (e) => { if (e.target === d) d.close(); };
+  d.onclose = () => { if (d.open) return; ui.editingPadId = null; ui.editorCtx = null; render(); };
+  if (!d.open) d.showModal();
+}
+
+// ---------- Exportar / importar espetáculo ----------
+// Formato .palco: "PALCO1" + 4 bytes (tamanho do cabeçalho) + cabeçalho JSON + áudios.
+
+async function exportShow() {
+  try {
+    toast('A preparar o ficheiro…', 60000);
+    const files = [];
+    const parts = [];
+    let offset = 0;
+    const seen = new Set();
+    for (const p of state.pads) {
+      if (seen.has(p.fileId)) continue;
+      seen.add(p.fileId);
+      const rec = await dbGet('blobs', p.fileId);
+      if (!rec) continue;
+      files.push({ fileId: p.fileId, type: rec.type, name: rec.name, offset, length: rec.data.byteLength });
+      parts.push(rec.data);
+      offset += rec.data.byteLength;
+    }
+    const header = new TextEncoder().encode(JSON.stringify({
+      format: 'palco', version: 3,
+      library: { pads: state.pads, setlists: state.setlists, masterVolume: state.masterVolume },
+      files,
+    }));
+    const len = new ArrayBuffer(4);
+    new DataView(len).setUint32(0, header.byteLength, true);
+    const blob = new Blob([new TextEncoder().encode('PALCO1'), len, header, ...parts],
+      { type: 'application/octet-stream' });
+    const name = `Palco-${new Date().toISOString().slice(0, 10)}.palco`;
+    const file = new File([blob], name, { type: 'application/octet-stream' });
+
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+      } catch (err) {
+        if (err.name !== 'NotAllowedError') throw err;
+        showSheet('Ficheiro pronto', [
+          { label: 'Guardar em Ficheiros / Partilhar', fn: () => navigator.share({ files: [file] }).catch(() => {}) },
+        ]);
+      }
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      toast('Espetáculo exportado.');
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') toast('Não foi possível exportar: ' + e.message, 4000);
+  }
+}
+
+async function importShow(file) {
+  if (!confirm('Importar este espetáculo substitui todos os pads e setlists atuais. Continuar?')) return;
+  try {
+    const magic = new TextDecoder().decode(await file.slice(0, 6).arrayBuffer());
+    if (magic !== 'PALCO1') throw new Error('não é um ficheiro .palco válido');
+    const len = new DataView(await file.slice(6, 10).arrayBuffer()).getUint32(0, true);
+    const header = JSON.parse(new TextDecoder().decode(await file.slice(10, 10 + len).arrayBuffer()));
+    const base = 10 + len;
+
+    toast('A importar…', 60000);
+    stopAllNow();
+    for (const id of [...urlCache.keys()]) forgetURL(id);
+    await dbClear('blobs');
+    for (const f of header.files) {
+      const data = await file.slice(base + f.offset, base + f.offset + f.length).arrayBuffer();
+      await dbPut('blobs', f.fileId, { type: f.type, data, name: f.name });
+    }
+    state.pads = header.library.pads || [];
+    state.setlists = header.library.setlists || [];
+    state.masterVolume = header.library.masterVolume ?? 1;
+    state.played = [];
+    ui.cursors = {};
+    ui.view = null;
+    normalize();
+    $('#master').value = Math.round(state.masterVolume * 100);
+    if (audio.master) audio.master.gain.value = state.masterVolume;
+    navigator.storage?.persist?.().catch(() => {});
+    save();
+    render();
+    toast(`Espetáculo importado: ${state.pads.length} pad(s), ${state.setlists.length} setlist(s).`);
+  } catch (e) {
+    toast('Não foi possível importar: ' + e.message, 4000);
+  }
+}
+
+async function openMenu() {
+  const files = new Map();
+  for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
+  const total = [...files.values()].reduce((a, b) => a + b, 0);
+  let info = `${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
+  try {
+    const est = await navigator.storage?.estimate?.();
+    const persisted = await navigator.storage?.persisted?.();
+    if (est) {
+      const gb = (n) => (n / 1073741824).toFixed(2) + ' GB';
+      info += `Espaço usado pelo browser: ${gb(est.usage || 0)} de ${gb(est.quota || 0)}`;
+      if (persisted !== undefined) info += `\nArmazenamento persistente: ${persisted ? 'sim' : 'não'}`;
+    }
+  } catch {}
+  showSheet(info, [
+    { label: 'Exportar espetáculo (backup)', fn: exportShow },
+    { label: 'Importar espetáculo…', fn: () => $('#show-input').click() },
+    { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
+    { label: 'Limpar marcas “Played”', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas.'); } },
+  ]);
+}
+
+// =====================================================================
+// Ligações de eventos
+// =====================================================================
+
+function wire() {
+  // Desbloquear o áudio no primeiro gesto (fase de captura = corre primeiro).
+  for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) {
+    document.addEventListener(ev, unlockAudio, { capture: true });
+  }
+
+  // Separadores (setlists)
+  $('#tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b) return;
+    if (b.dataset.view === 'new') { newSetlist(); return; }
+    ui.view = b.dataset.view;
+    render();
+    $('#main').scrollTop = 0;
+  });
+
+  // Barra superior
+  const master = $('#master');
+  master.value = Math.round(state.masterVolume * 100);
+  master.addEventListener('input', () => setMasterVolume(Number(master.value) / 100));
+  $('#btn-reorder').addEventListener('click', toggleReorder);
+  $('#btn-menu').addEventListener('click', openMenu);
+
+  // Barra inferior
+  $('#t-play').addEventListener('click', transportPlay);
+  $('#t-pause').addEventListener('click', transportPause);
+  $('#t-stop').addEventListener('click', stopAllNow);
+  $('#t-fade').addEventListener('click', fadeOutCurrent);
+  const tl = $('#tl');
+  tl.addEventListener('input', scrubPreview);
+  tl.addEventListener('change', scrubCommit);
+  tl.addEventListener('pointerup', () => { if (ui.scrubbing) scrubCommit(); });
+
+  // Ficheiros
+  $('#file-input').addEventListener('change', (e) => {
+    const files = e.target.files;
+    if (files && files.length) importAudioFiles(files);
+    e.target.value = '';
+  });
+  $('#replace-input').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f && ui.replaceTarget) replacePadAudio(ui.replaceTarget, f);
+    e.target.value = '';
+  });
+  $('#show-input').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f) importShow(f);
+    e.target.value = '';
+  });
+
+  const main = $('#main');
+
+  // Pads: toque = tocar (o anterior pára) / fade-out se já estiver a tocar; toque longo = editar
+  setupPress(main, '.pad',
+    (el, e) => {
+      const pad = padById(el.dataset.pad);
+      if (!pad) return;
+      const v = audio.voices.get(pad.id);
+      if (v && v.paused) resumeVoice(v);
+      else if (v) stopPad(pad.id, fadeTimeOf(pad));
+      else playItem(ui.view, Number(el.dataset.index));
+    },
+    (el) => openEditor(el.dataset.pad, { sid: ui.view, itemId: el.dataset.item }));
+
+  // Modo Editar: toque = editar; manter e arrastar = mudar a ordem na setlist
+  setupReorder(main, '.pad', 'item', (ids) => {
+    const s = currentSetlist();
+    const byId = new Map(s.items.map((i) => [i.id, i]));
+    const nextId = s.items[nextIndex(s.id)]?.id;
+    s.items = ids.map((id) => byId.get(id)).filter(Boolean);
+    if (nextId) ui.cursors[s.id] = s.items.findIndex((i) => i.id === nextId);
+    save();
+    render();
+  }, (el) => openEditor(el.dataset.pad, { sid: ui.view, itemId: el.dataset.item }));
+
+  // Controlos da setlist
+  main.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    switch (b.dataset.act) {
+      case 'add-music': $('#file-input').click(); break;
+      case 'clear-setlist': clearSetlist(ui.view); break;
+      case 'rename-setlist': {
+        const s = currentSetlist();
+        const name = prompt('Nome da setlist:', s.name);
+        if (name && name.trim()) { s.name = name.trim(); save(); render(); }
+        break;
+      }
+      case 'delete-setlist': deleteSetlist(ui.view); break;
+    }
+  });
+  // Arrastar ficheiros (Mac)
+  let dragDepth = 0;
+  document.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+  document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove('dragging');
+    const files = [...(e.dataTransfer?.files || [])];
+    const show = files.find((f) => /\.palco$/i.test(f.name));
+    if (show) importShow(show); else if (files.length) importAudioFiles(files);
+  });
+
+  // Ao voltar à app: retomar o áudio e o bloqueio de ecrã
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !audio.unlocked) return;
+    if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
+    requestWakeLock();
+  });
+}
+
+// =====================================================================
+// Arranque
+// =====================================================================
+
+async function init() {
+  try {
+    db = await openDB();
+    await loadLibrary();
+    save();
+    cleanupOrphans().catch(() => {});
+  } catch (e) {
+    normalize();
+    toast('Erro na base de dados: ' + e.message, 5000);
+  }
+  wire();
+  render();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+init();

@@ -1,0 +1,73 @@
+# Palco — pads de áudio em setlists, para Mac e iPad (web app)
+
+Cada setlist é uma grelha de pads que tocam músicas, com fade-in/out, loop, ponto de início,
+velocidade em tempo real e auto-play. Funciona offline depois de instalada.
+
+## Ficheiros
+| Ficheiro | Papel |
+|---|---|
+| `index.html` | Estrutura da página |
+| `styles.css` | Aspeto (tema escuro, pensado para palco) |
+| `app.js` | Toda a lógica: áudio, pads, setlists, armazenamento |
+| `sw.js` | Service worker — guarda a app para funcionar sem internet |
+| `manifest.webmanifest` + `icons/` | Nome e ícone quando instalada |
+
+## 1. Publicar no GitHub Pages (uma vez)
+1. Cria conta em github.com.
+2. **New repository** → nome `palco` → Public → Create.
+3. Na página do repositório: **Add file → Upload files** → arrasta *todo o conteúdo* desta pasta
+   (incluindo a pasta `icons`) → **Commit changes**.
+4. **Settings → Pages** → Source: *Deploy from a branch* → Branch: `main` / `(root)` → Save.
+5. Ao fim de 1–2 minutos a app fica em `https://<o-teu-utilizador>.github.io/palco/`.
+
+## 2. Instalar no iPad
+1. Abre o endereço no **Safari** → Partilhar → **Adicionar ao ecrã principal**.
+2. Abre a app pelo ícone (não pelo Safari) e importa as músicas lá dentro.
+3. Testa em **modo de avião** antes de um espetáculo.
+
+No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar página como app) ou Safari (Ficheiro → Adicionar à Dock).
+
+## Usar
+- **Setlists**: existe sempre a “Setlist 1”. “＋ Setlist” cria outra. Cada separador mostra o nome e, por baixo,
+  quantas músicas tem. No fundo da setlist: Renomear, Limpar pads, Apagar. Os pads de cada setlist aparecem em grelha,
+  numerados; o próximo (para o ▶ da barra e para o auto-play) tem a marca ▶. O separador da setlist que tem
+  um pad a tocar fica com uma luz verde a percorrer o contorno.
+- **Limpar pads da setlist** (fundo da setlist): deixa-a vazia. Os pads que só existiam nela são apagados
+  (com as músicas, se nenhum outro pad as usar); os que estão noutras setlists continuam lá. A app avisa antes.
+- **Pad “+”** (sempre o último da setlist, verde com contorno tracejado): escolhe músicas da app
+  Ficheiros (iPad) ou do Finder (Mac). Cada música passa a ser um pad da setlist aberta. O pad “+” não conta
+  para o número de músicas, não se move nas reordenações e não tem toque longo. No Mac também podes arrastar ficheiros. Reimportar uma música que já existe usa o mesmo pad.
+- **Só toca um pad de cada vez.** Toque num pad: começa logo e o anterior termina de imediato.
+  Toque no que está a tocar: fade-out (outra vez durante o fade = corte).
+- **Cores**: todos os pads novos são azuis. O que está a tocar fica verde (laranja no fade-out, amarelo em pausa).
+  Depois de tocar fica com a sua cor mais escura e esbatida e o rótulo **PLAYED** (desaparece quando a app é fechada; em ⋯ também o podes limpar).
+- **Barra inferior** (sempre visível): ▶ tocar/retomar (toca o próximo da setlist) · ⏸ pausa/retomar · ■ parar já ·
+  ◣ fade out (repetir = corte). Ao lado, a **timeline**: arrasta o cursor para avançar/recuar; por cima
+  do cursor vês o tempo decorrido e no fim da barra o tempo que falta.
+- **Auto-play** é uma opção de cada pad (no editor, desligada por omissão): se ativa, o pad arranca sozinho quando a
+  música anterior da setlist termina — sozinha ou com fade-out (◣ ou toque no pad) — após o intervalo escolhido
+  (padrão 2 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO” e, durante a espera, a contagem.
+- **Toque longo** num pad (ou clique direito no Mac): editor, num só ecrã (sem scroll).
+  - Nome, cor (uma linha), volume.
+  - **Velocidade** (50–150 %, mantém o tom) — muda logo, mesmo a tocar; ↺ repõe 100 %.
+  - **Arrancar sozinho** + intervalo (na mesma linha).
+  - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
+  - Substituir música · Mover para setlist · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
+  - Remover desta setlist / Apagar pad (ver abaixo).
+- **✎ Editar** (fundo laranja às riscas, “MODO EDIÇÃO”, pads a abanar): toque = editar (nunca toca);
+  manter ~¼ s e arrastar = mudar de lugar (no Mac basta arrastar). A música que está a tocar não é afetada.
+- **⋯**: exportar/importar espetáculo (`.palco`, backup e passagem Mac ⇄ iPad), cor padrão para todos, limpar PLAYED, espaço usado.
+
+## Músicas e espaço
+- Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).
+- Um pad pode estar em várias setlists. **Remover desta setlist** só o tira daí; se não estiver em mais nenhuma,
+  o pad é apagado — e a música também, se nenhum outro pad a usar. A app avisa sempre antes.
+- **Apagar uma setlist** apaga também os pads que só existiam nela (com aviso).
+- **Substituir música** mantém definições e setlists; se o pad estiver a tocar, a nova entra no próximo arranque.
+
+## Notas
+- No iPad: as músicas ficam dentro da app instalada (não no Safari normal); a app mantém o ecrã ligado;
+  se mudares de app ou bloqueares o iPad, o som pára. Se não houver som, verifica o modo silencioso.
+- **App Música**: uma web app não tem acesso à biblioteca da app Música. Músicas compradas no iTunes (sem DRM)
+  podem ser exportadas no Mac para o iCloud Drive e importadas pela app Ficheiros. Músicas do Apple Music têm DRM.
+- **Atualizar a app**: substitui os ficheiros no GitHub e muda o número em `const CACHE = 'palco-v10'` (em `sw.js`).

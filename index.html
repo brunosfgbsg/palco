@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Palco</title>
+  <meta name="theme-color" content="#111114">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Palco">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Palco</div>
+    <div class="edit-badge">✎ MODO EDIÇÃO</div>
+    <nav id="tabs" class="tabs"></nav>
+    <div class="actions">
+      <label class="vol" title="Volume geral">🔊<input id="master" type="range" min="0" max="100" value="100"></label>
+      <button id="btn-reorder" class="btn" title="Modo Editar: toque edita, arrastar muda a ordem">✎ Editar</button>
+      <button id="btn-menu" class="btn" title="Mais opções">⋯</button>
+    </div>
+  </header>
+
+  <main id="main"></main>
+
+  <footer class="transport" aria-label="Reprodução">
+    <div class="tbtns" role="toolbar">
+      <button id="t-play" class="tbtn" title="Tocar / retomar (toca o próximo da setlist)" aria-label="Tocar">
+        <svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+      <button id="t-pause" class="tbtn" title="Pausa / retomar" aria-label="Pausa">
+        <svg viewBox="0 0 24 24"><path d="M6 4.5h4.2v15H6zM13.8 4.5H18v15h-4.2z"/></svg></button>
+      <button id="t-stop" class="tbtn" title="Parar já" aria-label="Parar">
+        <svg viewBox="0 0 24 24"><path d="M5.5 5.5h13v13h-13z"/></svg></button>
+      <button id="t-fade" class="tbtn fade" title="Fade out. Repetir = corte imediato." aria-label="Fade out">
+        <svg viewBox="0 0 24 24"><path d="M3 5l18 14H3z"/></svg></button>
+    </div>
+    <div class="timeline">
+      <div class="tl-wrap">
+        <span id="tl-elapsed" class="tl-elapsed">0:00</span>
+        <input id="tl" type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Posição na música">
+      </div>
+      <span id="tl-remaining" class="tl-remaining"></span>
+    </div>
+  </footer>
+
+  <dialog id="editor"></dialog>
+  <dialog id="sheet"></dialog>
+  <div id="toast" class="toast"></div>
+
+  <input id="file-input" type="file" accept="audio/*" multiple hidden>
+  <input id="show-input" type="file" hidden>
+  <input id="replace-input" type="file" accept="audio/*" hidden>
+
+  <script src="app.js"></script>
+</body>
+</html>
