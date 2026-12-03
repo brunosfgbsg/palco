@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 30;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.30';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 31;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.31';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -528,6 +528,7 @@ const audio = {
   unlocked: false,
   silent: null,
   pitchStatus: 'por iniciar', // 'ativo' | 'indisponível: …'
+  diag: { waiting: 0, stalled: 0, interrupted: 0 }, // contagem de falhas (ver ⋯)
 };
 
 /** WAV de silêncio, usado para "desbloquear" os elementos <audio> no iOS. */
@@ -561,11 +562,13 @@ function unlockAudio(e) {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  audio.ctx = new Ctx();
+  // 'playback': buffers maiores — mais resistente a falhas do que o modo interativo (por omissão).
+  try { audio.ctx = new Ctx({ latencyHint: 'playback' }); } catch { audio.ctx = new Ctx(); }
   audio.master = audio.ctx.createGain();
   audio.master.gain.value = state.masterVolume;
   audio.master.connect(audio.ctx.destination);
   audio.ctx.onstatechange = () => {
+    if (audio.ctx.state !== 'running') audio.diag.interrupted++;
     const v = currentVoice();
     if (audio.ctx.state !== 'running' && v && !v.paused) {
       toast('O áudio foi interrompido pelo sistema. Toca em ▶ para continuar.', 6000);
@@ -577,12 +580,15 @@ function unlockAudio(e) {
     const el = new Audio();
     el.preload = 'auto';
     el.setAttribute('playsinline', '');
+    // Diagnóstico: o leitor ficou à espera de dados a meio da música (engasgo de leitura)
+    el.addEventListener('waiting', () => { if (!el.paused) audio.diag.waiting++; });
+    el.addEventListener('stalled', () => { if (!el.paused) audio.diag.stalled++; });
     const source = audio.ctx.createMediaElementSource(el);
     const gain = audio.ctx.createGain();
     gain.gain.value = 0;
     source.connect(gain);
     gain.connect(audio.master);
-    audio.pool.push({ el, source, pitch: null, gain, voice: null, primed: false });
+    audio.pool.push({ el, source, pitch: null, routedPitch: false, gain, voice: null, primed: false });
   }
   primeSlots();
   audio.ctx.resume().catch(() => {});
@@ -680,15 +686,13 @@ async function setupPitch() {
       await audio.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
     }
     for (const slot of audio.pool) {
-      const node = new AudioWorkletNode(audio.ctx, 'pitch-shifter',
+      // O processador só entra no caminho do som quando o tom é diferente de 0 (ver routeSlot).
+      slot.pitch = new AudioWorkletNode(audio.ctx, 'pitch-shifter',
         { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
-      slot.source.disconnect();
-      slot.source.connect(node);
-      node.connect(slot.gain);
-      slot.pitch = node;
+      slot.routedPitch = false;
     }
     audio.pitchStatus = 'ativo';
-    for (const v of audio.voices.values()) applySpeed(v, padById(v.padId));
+    for (const v of audio.voices.values()) applyPitch(v, padById(v.padId));
   } catch (err) {
     audio.pitchStatus = 'indisponível: ' + (err && err.message ? err.message : err);
     console.warn('Tom indisponível:', err);
@@ -709,9 +713,33 @@ function effectiveSemitones(v, pad) {
   return semis;
 }
 
+/**
+ * Caminho do som de um elemento: direto (<audio> → volume) ou pelo processador de tom.
+ * Com o tom a 0 o som vai direto — o processador nem corre, o que poupa o iPad.
+ */
+function routeSlot(slot, usePitch) {
+  usePitch = !!(usePitch && slot.pitch);
+  if (slot.routedPitch === usePitch) return;
+  try {
+    slot.source.disconnect();
+    if (slot.pitch) slot.pitch.disconnect();
+    if (usePitch) {
+      slot.source.connect(slot.pitch);
+      slot.pitch.connect(slot.gain);
+    } else {
+      slot.source.connect(slot.gain);
+    }
+    slot.routedPitch = usePitch;
+  } catch (e) {
+    console.warn('routeSlot', e);
+  }
+}
+
 /** Tom: em meios-tons, sem mudar a velocidade. Transição suave (~30 ms) para não estalar. */
 function applyPitch(v, pad) {
-  if (!v || !pad || !v.slot.pitch) return;
+  if (!v || !pad) return;
+  routeSlot(v.slot, Math.abs(effectiveSemitones(v, pad)) > 0.001);
+  if (!v.slot.pitch || !v.slot.routedPitch) return;
   try {
     const p = v.slot.pitch.parameters.get('semitones');
     const t = audio.ctx.currentTime;
@@ -1300,12 +1328,14 @@ function scrubCommit() {
 
 // ---------- Atualização contínua (barras e tempos) ----------
 
-let rafId = 0;
+// Atualiza tempos e barras ~4 vezes por segundo (antes: em cada imagem do ecrã, ~60×/s).
+// Menos trabalho no iPad enquanto a música toca.
+let tickTimer = 0;
 function startTicker() {
-  if (!rafId) rafId = requestAnimationFrame(tick);
+  if (!tickTimer) tickTimer = setTimeout(tick, 250);
 }
 function tick() {
-  rafId = 0;
+  tickTimer = 0;
   for (const [padId, v] of audio.voices) {
     const pad = padById(padId);
     if (!pad) continue;
@@ -1747,7 +1777,9 @@ async function openMenu() {
   const files = new Map();
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
-  let info = `Palco v${APP_LABEL} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
+  const dg = audio.diag;
+  let info = `Diagnóstico de áudio (desde que a app abriu): esperas ${dg.waiting} · bloqueios ${dg.stalled} · interrupções ${dg.interrupted}\n`;
+  info += `Palco v${APP_LABEL} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
   try {
     const est = await navigator.storage?.estimate?.();
     const persisted = await navigator.storage?.persisted?.();

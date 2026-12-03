@@ -786,3 +786,6 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 .toast { bottom: 110px; }
 .toast { width: max-content; max-width: min(92vw, 560px); text-align: center; }
 #btn-reorder { white-space: nowrap; }
+/* As luzes giratórias correm só na placa gráfica (não roubam tempo ao áudio) */
+.pad.playing::before, .tab.live::before { will-change: transform; }
+.pad.playing, .tab.live { contain: paint; }

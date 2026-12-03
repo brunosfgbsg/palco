@@ -71,6 +71,9 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Substituir música** mantém definições e setlists; se o pad estiver a tocar, a nova entra no próximo arranque.
 
 ## Notas
+- **Estabilidade do som** (v0.31): o som vai direto do ficheiro para a saída; o processador de tom só entra quando o
+  tom do pad é diferente de 0. O motor de áudio usa buffers maiores (modo “reprodução”) e o ecrã só atualiza tempos
+  e barras 4×/s. Em ⋯ aparece um diagnóstico com as falhas detetadas desde que a app abriu.
 - **Velocidade no iPad**: mudar a velocidade *com a música a tocar* provoca pequenas falhas no Safari (limitação do
   browser). Com a velocidade já definida, a música toca limpa. Conselho: acertar a velocidade no editor antes de tocar
   o pad.
