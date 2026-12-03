@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 35;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.35';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 38;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.38';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -553,6 +553,13 @@ function silentWavURL() {
 function unlockAudio(e) {
   if (e && e.type === 'keydown' && e.key === 'Escape') return; // Esc não conta como gesto
   if (navigator.userActivation && !navigator.userActivation.isActive) return;
+  // Depois de a app ter ido para segundo plano (ou se o motor de som não está a correr),
+  // reconstrói-se o motor no primeiro toque em que nada está a tocar — no iPad, o motor
+  // antigo pode ficar "mudo" (o tempo avança mas não sai som).
+  if (audio.unlocked && !currentVoice() &&
+      (audio.needsRebuild || (audio.ctx && audio.ctx.state !== 'running'))) {
+    teardownAudio();
+  }
   if (audio.unlocked) {
     if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
     primeSlots();
@@ -673,18 +680,41 @@ function ramp(param, target, duration) {
 }
 
 /**
+ * Desliga por completo o motor de som (contexto de áudio e leitores) para ser criado
+ * de novo no próximo gesto. As músicas preparadas em memória mantêm-se.
+ */
+function teardownAudio() {
+  for (const slot of audio.pool) {
+    try { slot.el.onended = slot.el.onerror = slot.el.onpause = null; slot.el.pause(); } catch {}
+    try { slot.el.removeAttribute('src'); slot.el.load(); } catch {}
+    try { slot.source.disconnect(); } catch {}
+    try { slot.pitch && slot.pitch.disconnect(); } catch {}
+  }
+  try { audio.ctx && audio.ctx.close(); } catch {}
+  audio.ctx = null;
+  audio.master = null;
+  audio.pool = [];
+  audio.unlocked = false;
+  audio.needsRebuild = false;
+  audio.pitchStatus = 'por iniciar';
+  audio.diag.rebuilds = (audio.diag.rebuilds || 0) + 1;
+}
+
+/**
  * Tom: carrega o pitch shifter (pitch-worklet.js; se falhar, a mesma lógica via blob)
  * e insere-o entre cada <audio> e o seu volume.
  */
 async function setupPitch() {
   try {
-    if (!audio.ctx.audioWorklet) throw new Error('AudioWorklet não suportado');
+    const ctx = audio.ctx;
+    if (!ctx.audioWorklet) throw new Error('AudioWorklet não suportado');
     try {
       await audio.ctx.audioWorklet.addModule('pitch-worklet.js');
     } catch {
       const code = await (await fetch('pitch-worklet.js')).text();
       await audio.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
     }
+    if (audio.ctx !== ctx) return; // o motor foi reconstruído entretanto
     for (const slot of audio.pool) {
       // O processador só entra no caminho do som quando o tom é diferente de 0 (ver routeSlot).
       slot.pitch = new AudioWorkletNode(audio.ctx, 'pitch-shifter',
@@ -1294,19 +1324,50 @@ function renderTabs() {
   ].join('');
 }
 
+/**
+ * Item que está mesmo a tocar: o da setlist com a luz no separador (o que foi tocado,
+ * ou a primeira vez que o pad aparece nessa setlist).
+ */
+/** Leva o utilizador à setlist onde está o pad a tocar e mostra-o (destaque breve). */
+function goToPlaying() {
+  const v = currentVoice();
+  if (!v) return;
+  if (v.sid && v.sid !== ui.view) { ui.view = v.sid; render(); }
+  const tile = document.querySelector('.grid .pad.playing');
+  if (!tile) return;
+  tile.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  tile.classList.add('flash');
+  setTimeout(() => tile.classList.remove('flash'), 900);
+}
+
+function playingItemId(v) {
+  const s = setlistById(v.sid);
+  if (!s) return null;
+  if (ui.current && ui.current.padId === v.padId && s.items.some((i) => i.id === ui.current.itemId)) {
+    return ui.current.itemId;
+  }
+  return s.items.find((i) => i.padId === v.padId)?.id || null;
+}
+
 function tileHTML(item, index, s) {
   const p = padById(item.padId);
   if (!p) return '';
-  const v = audio.voices.get(p.id);
-  const played = !v && state.played.includes(p.id);
+  const voice = audio.voices.get(p.id);
+  // O pad que está a tocar fica verde; as outras cópias da mesma música (noutra setlist
+  // ou repetidas) mantêm a cor e têm só a luz a rodar, em amarelo torrado ("eco").
+  const isPrimary = !!voice && s.id === voice.sid && item.id === playingItemId(voice);
+  const v = isPrimary ? voice : null;
+  const echo = !!voice && !isPrimary;
+  const played = !voice && state.played.includes(p.id);
   const isNext = index === nextIndex(s.id);
   const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '',
-    played ? 'played' : '', isNext ? 'next' : ''].join(' ');
+    echo ? 'echo' : '', played ? 'played' : '', isNext ? 'next' : ''].join(' ');
   const speed = Number(p.speed) || 1, pitch = Number(p.pitch) || 0;
   const rate = speed;
   return `
     <button class="${cls}" data-item="${item.id}" data-pad="${p.id}" data-index="${index}"
-            style="--c:${COLORS[p.color] || COLORS.blue}${v ? `;--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s` : ''}">
+            style="--c:${COLORS[p.color] || COLORS.blue}${voice ? `;--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s` : ''}"
+            ${echo ? 'title="Esta música está a tocar noutro sítio — toca para ir até ela"' : ''}>
       <div class="pad-top">
         <span class="pad-num">${index + 1}</span>
         <span class="pad-name">${esc(p.name)}</span>
@@ -1322,9 +1383,9 @@ function tileHTML(item, index, s) {
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
           ${played ? '<span class="played-tag">Played</span>' : ''}
-          <span class="time" data-time="${p.id}">${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
+          <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
         </div>
-        <div class="bar"><div class="fill" data-fill="${p.id}"></div></div>
+        <div class="bar"><div class="fill" ${v ? `data-fill="${p.id}"` : ''}></div></div>
       </div>
     </button>`;
 }
@@ -1863,7 +1924,7 @@ async function openMenu() {
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
   const dg = audio.diag;
-  let info = `Diagnóstico de áudio (desde que a app abriu): esperas ${dg.waiting} · bloqueios ${dg.stalled} · interrupções ${dg.interrupted}\n`;
+  let info = `Diagnóstico de áudio (desde que a app abriu): esperas ${dg.waiting} · bloqueios ${dg.stalled} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0}\n`;
   info += `Palco v${APP_LABEL} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
   try {
     const est = await navigator.storage?.estimate?.();
@@ -1951,6 +2012,7 @@ function wire() {
       const pad = padById(el.dataset.pad);
       if (!pad) return;
       const v = audio.voices.get(pad.id);
+      if (v && el.classList.contains('echo')) { goToPlaying(); return; } // "eco": ir ter com o pad que toca
       if (v && v.paused) resumeVoice(v);
       else if (v) stopPad(pad.id, fadeTimeOf(pad));
       else playItem(ui.view, Number(el.dataset.index));
@@ -2004,10 +2066,15 @@ function wire() {
 
   // Ao voltar à app: retomar o áudio e o bloqueio de ecrã
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !audio.unlocked) return;
+    if (document.visibilityState === 'hidden') { audio.wasHidden = true; return; }
+    if (!audio.unlocked) return;
+    // Voltou do segundo plano: o motor de som é reconstruído no próximo toque
+    // em que nada esteja a tocar (se algo estiver a tocar, é porque o som está a funcionar).
+    if (audio.wasHidden) { audio.needsRebuild = true; audio.wasHidden = false; }
     if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
     requestWakeLock();
   });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && audio.unlocked) audio.needsRebuild = true; });
 }
 
 // =====================================================================

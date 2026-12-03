@@ -790,3 +790,31 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 .pad.playing::before, .tab.live::before { will-change: transform; }
 .pad.playing, .tab.live { contain: paint; }
 .sl-foot .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---------- "Eco": a mesma música a tocar noutra setlist (ou repetida) ---------- */
+/* Mantém a cor do pad; só a luz a rodar, em amarelo torrado. */
+.pad.echo { isolation: isolate; overflow: hidden; contain: paint; }
+.pad.echo::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 250%;
+  aspect-ratio: 1;
+  z-index: -2;
+  background: conic-gradient(from 0deg, transparent 0 45%, #c8862a 80%, #f0b356 93%, transparent 100%);
+  animation: tab-spin 1.8s linear infinite;
+  animation-delay: var(--d, 0s);
+  will-change: transform;
+}
+.pad.echo::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: calc(14px * var(--ps) - 3px);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 62%, #1c1c22), color-mix(in srgb, var(--c) 48%, #1c1c22));
+}
+/* Destaque breve ao chegar ao pad que está a tocar */
+.pad.flash { animation: flash .3s ease-in-out 3; }
+@keyframes flash { 50% { filter: brightness(1.6); } }

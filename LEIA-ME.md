@@ -41,6 +41,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Só toca um pad de cada vez.** Toque num pad: começa logo e o anterior termina de imediato.
   Toque no que está a tocar: fade-out (outra vez durante o fade = corte).
 - **Cores**: todos os pads novos são azuis. O que está a tocar fica verde (laranja no fade-out, amarelo em pausa).
+  A mesma música noutra setlist (ou repetida) mantém a sua cor e tem só uma luz amarelo-torrado a rodar.
   Depois de tocar fica com a sua cor mais escura e esbatida e o rótulo **PLAYED** (desaparece quando a app é fechada; em ⋯ também o podes limpar em todas as setlists).
 - **Barra inferior** (sempre visível): ▶ tocar/retomar (toca o próximo da setlist) · ⏸ só pausa (em pausa não faz nada) ·
   ■ parar já · ◣ fade out (repetir = corte; em pausa, retoma no ponto onde parou e faz o fade a partir daí).
@@ -73,6 +74,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Substituir música** mantém definições e setlists; se o pad estiver a tocar, a nova entra no próximo arranque.
 
 ## Notas
+- **Voltar à app** (v0.36): no iPad, ir para outra app pode deixar o motor de som “mudo”. Ao voltar, o Palco
+  reconstrói o motor de som no primeiro toque em que nada está a tocar (se algo continuou a tocar, não mexe).
 - **Estabilidade do som** (v0.31): o som vai direto do ficheiro para a saída; o processador de tom só entra quando o
   tom do pad é diferente de 0. O motor de áudio usa buffers maiores (modo “reprodução”) e o ecrã só atualiza tempos
   e barras 4×/s. Em ⋯ aparece um diagnóstico com as falhas detetadas desde que a app abriu.
