@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 31;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.31';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 32;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.32';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1250,8 +1250,12 @@ function tileHTML(item, index, s) {
     </button>`;
 }
 
+/** A setlist tem a música que está a tocar? (então não se renomeia, limpa nem apaga) */
+const setlistBusy = (sid) => !!currentVoice() && currentVoice().sid === sid;
+
 function renderSetlist(s) {
   if (!s) return;
+  const dis = setlistBusy(s.id) ? 'disabled title="Não disponível enquanto está a tocar uma música desta setlist"' : '';
   $('#main').innerHTML = `
     <div class="grid">
       ${s.items.map((item, i) => tileHTML(item, i, s)).join('')}
@@ -1265,9 +1269,9 @@ function renderSetlist(s) {
         ? 'Modo edição: toque = editar · manter e arrastar = mudar de lugar'
         : 'Toque: tocar (o anterior pára) · Toque no que está a tocar: fade-out · Toque longo: editar'}</span>
       <span class="spacer"></span>
-      <button class="btn" data-act="rename-setlist">Renomear setlist</button>
-      ${s.items.length ? '<button class="btn danger" data-act="clear-setlist">Limpar pads da setlist</button>' : ''}
-      <button class="btn danger" data-act="delete-setlist">Apagar setlist</button>
+      <button class="btn" data-act="rename-setlist" ${dis}>Renomear setlist</button>
+      ${s.items.length ? `<button class="btn danger" data-act="clear-setlist" ${dis}>Limpar pads da setlist</button>` : ''}
+      <button class="btn danger" data-act="delete-setlist" ${dis}>Apagar setlist</button>
     </div>`;
 }
 
@@ -1887,6 +1891,10 @@ function wire() {
   main.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
+    if (['rename-setlist', 'clear-setlist', 'delete-setlist'].includes(b.dataset.act) && setlistBusy(ui.view)) {
+      toast('Não disponível enquanto está a tocar uma música desta setlist.');
+      return;
+    }
     switch (b.dataset.act) {
       case 'add-music': $('#file-input').click(); break;
       case 'clear-setlist': clearSetlist(ui.view); break;

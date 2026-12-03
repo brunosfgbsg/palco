@@ -30,7 +30,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 
 ## Usar
 - **Setlists**: existe sempre a “Setlist 1”. “＋ Setlist” cria outra. Cada separador mostra o nome e, por baixo,
-  quantas músicas tem. No fundo da setlist: Renomear, Limpar pads, Apagar. Os pads de cada setlist aparecem em grelha,
+  quantas músicas tem. No fundo da setlist: Renomear, Limpar pads, Apagar (indisponíveis enquanto toca uma música dessa setlist). Os pads de cada setlist aparecem em grelha,
   numerados; o próximo (para o ▶ da barra e para o auto-play) tem a marca ▶. O separador da setlist que tem
   um pad a tocar fica com uma luz verde a percorrer o contorno.
 - **Limpar pads da setlist** (fundo da setlist): deixa-a vazia. Os pads que só existiam nela são apagados
