@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 38;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.38';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 40;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.40';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -21,6 +21,7 @@ const COLOR_KEYS = Object.keys(COLORS);
 const POOL_SIZE = 3;          // só toca um pad de cada vez; os restantes elementos são reserva
 const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
 const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
+const DEFAULT_GAP = 1;        // intervalo padrão do auto-play (segundos)
 const LONG_PRESS_MS = 500;
 
 // ---------- Estado ----------
@@ -144,7 +145,7 @@ function normalize() {
     if (p.speed == null) p.speed = 1;
     if (p.pitch == null) p.pitch = 0;
     if (p.autoPlay == null) p.autoPlay = false;
-    if (p.autoGap == null || (!p.autoPlay && p.autoGap === 0)) p.autoGap = 2; // intervalo padrão: 2 s
+    if (p.autoGap == null) p.autoGap = DEFAULT_GAP; // intervalo padrão do auto-play
   }
   if (!state.setlists.length) state.setlists.push(makeSetlist('Setlist 1'));
   const padIds = new Set(state.pads.map((p) => p.id));
@@ -189,7 +190,7 @@ function makePad(name, fileId, duration, sourceName = '', fileSize = 0) {
     id: uid(), name, fileId, duration, sourceName, fileSize,
     color: DEFAULT_COLOR,
     volume: 1, startTime: 0, loop: false, fadeIn: 0, fadeOut: DEFAULT_FADE,
-    speed: 1, pitch: 0, autoPlay: false, autoGap: 2,
+    speed: 1, pitch: 0, autoPlay: false, autoGap: DEFAULT_GAP,
   };
 }
 
@@ -886,10 +887,16 @@ async function playPad(pad, sid = null, opts = {}) {
     }
     if (!stillCurrent()) return;
 
-    if (isFinite(el.duration) && el.duration > 0 && Math.abs((pad.duration || 0) - el.duration) > 0.5) {
-      pad.duration = el.duration;
-      save();
-    }
+    // A duração real é a do leitor (a calculada na importação pode diferir umas décimas,
+    // sobretudo em MP3). Atualiza-se já e sempre que o leitor a corrigir.
+    const syncDuration = () => {
+      if (isFinite(el.duration) && el.duration > 0 && Math.abs((pad.duration || 0) - el.duration) > 0.02) {
+        pad.duration = el.duration;
+        save();
+      }
+    };
+    syncDuration();
+    el.ondurationchange = () => { if (stillCurrent()) syncDuration(); };
     if (voice.seekTo > 0 && voice.seekTo < (el.duration || Infinity)) {
       el.currentTime = voice.seekTo;
       if (opts.from != null) await waitFor(el, 'seeked', 3000).catch(() => {});
@@ -947,7 +954,7 @@ function onEnded(voice) {
     voice.slot.el.play().catch(() => hardStop(voice));
     return;
   }
-  hardStop(voice);
+  hardStop(voice, { drain: true }); // deixar sair o fim da música antes de cortar o volume
   padFinished(voice.padId);
 }
 
@@ -982,7 +989,18 @@ function endByFade(v) {
   if (wasCurrent) padFinished(v.padId);
 }
 
-function hardStop(v) {
+/**
+ * Tempo que o som ainda demora a sair depois de o leitor o entregar (a "fila" do motor
+ * de som). No fim natural de uma música, só se corta o volume depois disto — senão
+ * perdia-se o último bocado da música.
+ */
+function drainMs() {
+  const c = audio.ctx;
+  const lat = c ? (c.outputLatency || 0) + (c.baseLatency || 0) : 0;
+  return Math.min(1500, Math.round(lat * 1000) + 600);
+}
+
+function hardStop(v, opts = {}) {
   clearTimeout(v.stopTimer);
   clearTimeout(v.pauseTimer);
   if (audio.voices.get(v.padId) === v) audio.voices.delete(v.padId);
@@ -990,11 +1008,18 @@ function hardStop(v) {
   el.onended = null;
   el.onerror = null;
   el.onpause = null;
-  el.pause();
-  if (audio.ctx) {
-    setGain(gain.gain, 0);
+  el.ondurationchange = null;
+  const release = () => {
+    el.pause();
+    if (audio.ctx) setGain(gain.gain, 0);
+    if (v.slot.voice === v) v.slot.voice = null;
+  };
+  if (opts.drain && audio.ctx) {
+    // Fim natural: o leitor fica reservado mais um instante para o fim da música sair inteiro.
+    setTimeout(release, drainMs());
+  } else {
+    release();
   }
-  if (v.slot.voice === v) v.slot.voice = null;
   if (v.started && !state.played.includes(v.padId)) { state.played.push(v.padId); save(); }
   if (v.fileId) releaseFile(v.fileId); // música substituída enquanto tocava? apaga-a agora
   render();
@@ -1014,6 +1039,12 @@ function togglePad(pad, immediate = false) {
   if (v && v.paused) resumeVoice(v);
   else if (v) stopPad(pad.id, immediate ? 0 : fadeTimeOf(pad));
   else { cancelAuto(); ui.current = null; playPad(pad); }
+}
+
+/** Duração real da música a tocar (a do leitor; se ainda não houver, a guardada). */
+function realDuration(v, pad) {
+  const d = v && v.slot.el.duration;
+  return (isFinite(d) && d > 0) ? d : ((pad && pad.duration) || 0);
 }
 
 /** Posição atual do pad (em pausa: a posição exata onde parou). */
@@ -1438,7 +1469,7 @@ function updateTimeline() {
   tl.disabled = false;
   if (ui.scrubbing) return;
   const el = v.slot.el;
-  const dur = pad.duration || el.duration || 0;
+  const dur = realDuration(v, pad);
   const pos = voicePos(v);
   const frac = dur ? clamp(pos / dur, 0, 1) : 0;
   tl.value = Math.round(frac * 1000);
@@ -1453,7 +1484,7 @@ function scrubPreview() {
   if (!pad) return;
   ui.scrubbing = true;
   const tl = $('#tl');
-  const dur = pad.duration || v.slot.el.duration || 0;
+  const dur = realDuration(v, pad);
   const frac = Number(tl.value) / 1000;
   $('#tl-elapsed').textContent = fmt(frac * dur);
   $('#tl-remaining').textContent = '-' + fmt((dur - frac * dur) / (v.slot.el.playbackRate || 1));
@@ -1465,7 +1496,7 @@ function scrubCommit() {
   const pad = v && padById(v.padId);
   ui.scrubbing = false;
   if (!pad) return;
-  const dur = pad.duration || v.slot.el.duration || 0;
+  const dur = realDuration(v, pad);
   const target = clamp((Number($('#tl').value) / 1000) * dur, 0, Math.max(0, dur - 0.05));
   v.slot.el.currentTime = target;
   if (v.paused) v.pausedAt = target; // em pausa: retoma a partir daqui
@@ -1487,7 +1518,7 @@ function tick() {
     if (!pad) continue;
     const el = v.slot.el;
     const pos = voicePos(v);
-    const dur = pad.duration || el.duration || 0;
+    const dur = realDuration(v, pad);
     const timeText = '-' + fmt(Math.max(0, dur - pos) / (el.playbackRate || 1));
     const width = (dur ? clamp(pos / dur, 0, 1) * 100 : 0) + '%';
     document.querySelectorAll(`[data-time="${padId}"]`).forEach((e) => { e.textContent = timeText; });
