@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 32;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.32';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 33;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.33';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1008,6 +1008,7 @@ function fadeOutCurrent() {
 /** ■: corte imediato. */
 function stopAllNow() {
   cancelAuto();
+  rememberNext();
   ui.current = null;
   for (const v of [...audio.voices.values()]) hardStop(v);
   render();
@@ -1041,7 +1042,25 @@ async function requestWakeLock() {
 // Setlists: GO e auto-play
 // =====================================================================
 
-const nextIndex = (sid) => ui.cursors[sid] || 0;
+/**
+ * Índice do "próximo" numa setlist. Se está a tocar um pad desta setlist, o próximo é
+ * SEMPRE o que vem logo a seguir a ele na ordem atual — mesmo depois de reordenar ou de
+ * mover o pad. Sem nada a tocar, usa o cursor guardado.
+ */
+function nextIndex(sid) {
+  const c = ui.current;
+  if (c && c.setlistId === sid) {
+    const s = setlistById(sid);
+    const i = s ? s.items.findIndex((x) => x.id === c.itemId) : -1;
+    if (i >= 0) return i + 1;
+  }
+  return ui.cursors[sid] || 0;
+}
+
+/** Guarda o "próximo" atual no cursor antes de esquecer o pad que estava a tocar. */
+function rememberNext() {
+  if (ui.current) ui.cursors[ui.current.setlistId] = nextIndex(ui.current.setlistId);
+}
 
 function cancelAuto() {
   clearTimeout(ui.autoTimer);
@@ -1075,6 +1094,7 @@ function playItem(sid, index) {
 function padFinished(padId) {
   if (!ui.current || ui.current.padId !== padId) return;
   const sid = ui.current.setlistId;
+  rememberNext();
   ui.current = null;
   const s = setlistById(sid);
   const nextItem = s && s.items[nextIndex(sid)];
