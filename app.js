@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 33;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.33';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 34;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.34';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -869,6 +869,7 @@ async function playPad(pad, sid = null) {
       if (!stillCurrent() || voice.paused || voice.stopping) return;
       if (el.ended || (el.duration && el.currentTime >= el.duration - 0.3)) return; // fim normal
       voice.paused = true;
+      voice.pausedAt = el.currentTime || 0;
       render();
       toast('A música foi interrompida pelo sistema. Toca em ▶ para continuar.', 6000);
     };
@@ -911,6 +912,14 @@ function stopPad(padId, fade, escalate = true) {
   const v = audio.voices.get(padId);
   if (!v) return;
   if (v.stopping) { if (escalate) endByFade(v); return; }
+  if (v.paused && fade > 0.01) {
+    // Em pausa: retoma no ponto onde parou e faz o fade-out a partir daí.
+    // (espera que o volume volte ao normal — ~80 ms — para o fade começar do volume certo)
+    resumeVoice(v).then(() => sleepMs(100)).then(() => {
+      if (audio.voices.get(padId) === v && !v.paused) stopPad(padId, fade, false);
+    });
+    return;
+  }
   if (!audio.ctx || fade <= 0.01 || v.slot.el.paused) { endByFade(v); return; }
   v.stopping = true;
   ramp(v.slot.gain.gain, 0, fade);
@@ -926,6 +935,7 @@ function endByFade(v) {
 
 function hardStop(v) {
   clearTimeout(v.stopTimer);
+  clearTimeout(v.pauseTimer);
   if (audio.voices.get(v.padId) === v) audio.voices.delete(v.padId);
   const { el, gain } = v.slot;
   el.onended = null;
@@ -957,22 +967,77 @@ function togglePad(pad, immediate = false) {
   else { cancelAuto(); ui.current = null; playPad(pad); }
 }
 
+/** Posição atual do pad (em pausa: a posição exata onde parou). */
+const voicePos = (v) => (v.paused && v.pausedAt != null ? v.pausedAt : (v.slot.el.currentTime || 0));
+
+/**
+ * Pausa: baixa o volume em 40 ms (sem estalido), pára o leitor e guarda a posição exata.
+ * Só pausa — se já está em pausa, ou em fade-out, não faz nada.
+ */
 function pauseVoice(v) {
-  if (!v || v.paused) return;
-  if (v.stopping) { hardStop(v); return; }
+  if (!v || v.paused || v.stopping || v.resuming) return;
+  const el = v.slot.el;
   v.paused = true;          // antes de pausar: assim não conta como pausa do sistema
-  v.slot.el.pause();
+  v.pausedAt = el.currentTime || 0;
+  const g = v.slot.gain.gain;
+  try {
+    const t = audio.ctx.currentTime;
+    g.cancelScheduledValues(0);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0, t + 0.04);
+  } catch { setGain(g, 0); }
+  clearTimeout(v.pauseTimer);
+  v.pauseTimer = setTimeout(() => {
+    if (!v.paused || audio.voices.get(v.padId) !== v) return;
+    el.pause();
+    v.pausedAt = el.currentTime || v.pausedAt; // posição exata onde o som parou
+  }, 50);
   render();
 }
 
-function resumeVoice(v) {
-  if (!v || !v.paused) return;
+/**
+ * Retomar: volta EXATAMENTE à posição guardada, espera o leitor arrancar e só então
+ * sobe o volume (80 ms). Assim não salta de sítio nem se ouve o arranque a engasgar.
+ * Devolve uma promessa (resolve quando o som está de volta).
+ */
+async function resumeVoice(v) {
+  if (!v || !v.paused || v.resuming) return;
+  v.resuming = true;
+  clearTimeout(v.pauseTimer);
   unlockAudio();
   if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
-  v.paused = false;
-  v.slot.el.play().then(() => applySpeed(v, padById(v.padId))).catch(() => hardStop(v));
-  render();
+  const el = v.slot.el;
+  const pad = padById(v.padId);
+  const g = v.slot.gain.gain;
+  const alive = () => audio.voices.get(v.padId) === v;
+  try {
+    setGain(g, 0);
+    if (v.pausedAt != null && Math.abs((el.currentTime || 0) - v.pausedAt) > 0.05) {
+      el.currentTime = v.pausedAt;
+      await waitFor(el, 'seeked', 3000).catch(() => {});
+    }
+    if (!alive()) return;
+    if (el.paused) await el.play();
+    await sleepMs(70); // deixar o leitor estabilizar antes de se ouvir
+    if (!alive()) return;
+    applySpeed(v, pad);
+    v.paused = false;
+    v.pausedAt = null;
+    const t = audio.ctx.currentTime;
+    try {
+      g.cancelScheduledValues(0);
+      g.setValueAtTime(0, t);
+      g.linearRampToValueAtTime(pad ? pad.volume : 1, t + 0.08);
+    } catch { setGain(g, pad ? pad.volume : 1); }
+  } catch (e) {
+    if (alive()) { hardStop(v); toast('Não foi possível retomar a música.'); }
+  } finally {
+    v.resuming = false;
+    render();
+  }
 }
+
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * ▶: retoma a pausa; se algo "devia" estar a tocar mas não está (o iPad suspendeu
@@ -992,10 +1057,11 @@ function kickVoice(v) {
   if (!v.stopping && v.slot.el.paused) v.slot.el.play().catch(() => {});
 }
 
+/** ⏸: só pausa. Se já está em pausa, não faz nada (para retomar: ▶ ou tocar no pad). */
 function transportPause() {
   const v = currentVoice();
-  if (!v) return;
-  if (v.paused) resumeVoice(v); else pauseVoice(v);
+  if (!v || v.paused) return;
+  pauseVoice(v);
 }
 
 /** ◣: fade-out do que está a tocar. Repetir = corte imediato. */
@@ -1319,7 +1385,7 @@ function updateTimeline() {
   if (ui.scrubbing) return;
   const el = v.slot.el;
   const dur = pad.duration || el.duration || 0;
-  const pos = el.currentTime || 0;
+  const pos = voicePos(v);
   const frac = dur ? clamp(pos / dur, 0, 1) : 0;
   tl.value = Math.round(frac * 1000);
   $('#tl-elapsed').textContent = fmt(pos);
@@ -1346,7 +1412,9 @@ function scrubCommit() {
   ui.scrubbing = false;
   if (!pad) return;
   const dur = pad.duration || v.slot.el.duration || 0;
-  v.slot.el.currentTime = clamp((Number($('#tl').value) / 1000) * dur, 0, Math.max(0, dur - 0.05));
+  const target = clamp((Number($('#tl').value) / 1000) * dur, 0, Math.max(0, dur - 0.05));
+  v.slot.el.currentTime = target;
+  if (v.paused) v.pausedAt = target; // em pausa: retoma a partir daqui
   updateTimeline();
 }
 
@@ -1364,7 +1432,7 @@ function tick() {
     const pad = padById(padId);
     if (!pad) continue;
     const el = v.slot.el;
-    const pos = el.currentTime || 0;
+    const pos = voicePos(v);
     const dur = pad.duration || el.duration || 0;
     const timeText = '-' + fmt(Math.max(0, dur - pos) / (el.playbackRate || 1));
     const width = (dur ? clamp(pos / dur, 0, 1) * 100 : 0) + '%';
