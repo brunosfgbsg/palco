@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 34;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.34';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 35;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.35';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -608,8 +608,8 @@ function primeSlots() {
   }
 }
 
-function acquireSlot() {
-  let slot = audio.pool.find((s) => !s.voice);
+function acquireSlot(avoid = null) {
+  let slot = audio.pool.find((s) => !s.voice && s !== avoid) || audio.pool.find((s) => !s.voice);
   if (!slot) {
     slot = audio.pool.reduce((a, b) => (a.voice.startedAt <= b.voice.startedAt ? a : b));
     hardStop(slot.voice);
@@ -807,16 +807,22 @@ function applySpeedLive(v, pad, immediate = false) {
   speedTimer = setTimeout(run, wait);
 }
 
-async function playPad(pad, sid = null) {
+/**
+ * Tocar um pad. opts.from = posição de arranque (retomar depois de pausa);
+ * opts.quickIn = entrada suave curta; opts.avoidSlot = usar outro leitor (leitor limpo).
+ */
+async function playPad(pad, sid = null, opts = {}) {
   unlockAudio();
   // Só um pad de cada vez: o que estiver a tocar (ou em fade) termina já.
   for (const v of [...audio.voices.values()]) hardStop(v);
 
-  const slot = acquireSlot();
+  const slot = acquireSlot(opts.avoidSlot || null);
+  const loopStart = Math.max(0, pad.startTime || 0);
   const voice = {
     padId: pad.id, fileId: pad.fileId, slot,
     loop: pad.loop,
-    startTime: Math.max(0, pad.startTime || 0),
+    startTime: loopStart,                                   // ponto de início / de repetição
+    seekTo: opts.from != null ? Math.max(0, opts.from) : loopStart, // onde arranca agora
     stopping: false,
     paused: false,
     started: false,
@@ -854,8 +860,9 @@ async function playPad(pad, sid = null) {
       pad.duration = el.duration;
       save();
     }
-    if (voice.startTime > 0 && voice.startTime < (el.duration || Infinity)) {
-      el.currentTime = voice.startTime;
+    if (voice.seekTo > 0 && voice.seekTo < (el.duration || Infinity)) {
+      el.currentTime = voice.seekTo;
+      if (opts.from != null) await waitFor(el, 'seeked', 3000).catch(() => {});
     }
 
     applySpeed(voice, pad);
@@ -878,7 +885,18 @@ async function playPad(pad, sid = null) {
     applySpeed(voice, pad); // alguns browsers repõem a velocidade ao arrancar
 
     const g = slot.gain.gain;
-    if (pad.fadeIn > 0) {
+    if (opts.quickIn) {
+      // Retomar: deixar o leitor estabilizar e entrar suavemente (sem se ouvir o arranque).
+      setGain(g, 0);
+      await sleepMs(70);
+      if (!stillCurrent()) return;
+      try {
+        const t = audio.ctx.currentTime;
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(0, t);
+        g.linearRampToValueAtTime(pad.volume, t + 0.08);
+      } catch { setGain(g, pad.volume); }
+    } else if (pad.fadeIn > 0) {
       setGain(g, 0);
       ramp(g, pad.volume, pad.fadeIn);
       voice.fadeUntil = audio.ctx.currentTime + pad.fadeIn;
@@ -916,7 +934,8 @@ function stopPad(padId, fade, escalate = true) {
     // Em pausa: retoma no ponto onde parou e faz o fade-out a partir daí.
     // (espera que o volume volte ao normal — ~80 ms — para o fade começar do volume certo)
     resumeVoice(v).then(() => sleepMs(100)).then(() => {
-      if (audio.voices.get(padId) === v && !v.paused) stopPad(padId, fade, false);
+      const nv = audio.voices.get(padId);
+      if (nv && !nv.paused && !nv.stopping) stopPad(padId, fade, false);
     });
     return;
   }
@@ -996,45 +1015,19 @@ function pauseVoice(v) {
 }
 
 /**
- * Retomar: volta EXATAMENTE à posição guardada, espera o leitor arrancar e só então
- * sobe o volume (80 ms). Assim não salta de sítio nem se ouve o arranque a engasgar.
- * Devolve uma promessa (resolve quando o som está de volta).
+ * Retomar depois de uma pausa. No Safari (iPad), voltar a pôr a tocar um leitor pausado
+ * faz o som engasgar e "correr atrás do tempo perdido". Por isso NÃO se reaproveita o
+ * leitor pausado: a música arranca de novo num leitor limpo, na posição exata onde parou,
+ * com uma entrada suave de 80 ms. Devolve uma promessa (resolve quando está a tocar).
  */
 async function resumeVoice(v) {
   if (!v || !v.paused || v.resuming) return;
   v.resuming = true;
   clearTimeout(v.pauseTimer);
-  unlockAudio();
-  if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
-  const el = v.slot.el;
   const pad = padById(v.padId);
-  const g = v.slot.gain.gain;
-  const alive = () => audio.voices.get(v.padId) === v;
-  try {
-    setGain(g, 0);
-    if (v.pausedAt != null && Math.abs((el.currentTime || 0) - v.pausedAt) > 0.05) {
-      el.currentTime = v.pausedAt;
-      await waitFor(el, 'seeked', 3000).catch(() => {});
-    }
-    if (!alive()) return;
-    if (el.paused) await el.play();
-    await sleepMs(70); // deixar o leitor estabilizar antes de se ouvir
-    if (!alive()) return;
-    applySpeed(v, pad);
-    v.paused = false;
-    v.pausedAt = null;
-    const t = audio.ctx.currentTime;
-    try {
-      g.cancelScheduledValues(0);
-      g.setValueAtTime(0, t);
-      g.linearRampToValueAtTime(pad ? pad.volume : 1, t + 0.08);
-    } catch { setGain(g, pad ? pad.volume : 1); }
-  } catch (e) {
-    if (alive()) { hardStop(v); toast('Não foi possível retomar a música.'); }
-  } finally {
-    v.resuming = false;
-    render();
-  }
+  if (!pad) { hardStop(v); return; }
+  const from = v.pausedAt != null ? v.pausedAt : (v.slot.el.currentTime || 0);
+  await playPad(pad, v.sid, { from, quickIn: true, avoidSlot: v.slot });
 }
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));

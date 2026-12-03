@@ -44,7 +44,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   Depois de tocar fica com a sua cor mais escura e esbatida e o rótulo **PLAYED** (desaparece quando a app é fechada; em ⋯ também o podes limpar em todas as setlists).
 - **Barra inferior** (sempre visível): ▶ tocar/retomar (toca o próximo da setlist) · ⏸ só pausa (em pausa não faz nada) ·
   ■ parar já · ◣ fade out (repetir = corte; em pausa, retoma no ponto onde parou e faz o fade a partir daí).
-  A pausa guarda a posição exata; retomar (▶ ou tocar no pad) continua desse ponto, com uma entrada suave. Ao lado, a **timeline**: arrasta o cursor para avançar/recuar; por cima
+  A pausa guarda a posição exata; retomar (▶ ou tocar no pad) arranca a música de novo num leitor limpo a partir
+  desse ponto, com uma entrada suave (no Safari, retomar o mesmo leitor faz o som engasgar). Ao lado, a **timeline**: arrasta o cursor para avançar/recuar; por cima
   do cursor vês o tempo decorrido e no fim da barra o tempo que falta.
 - **Auto-play** é uma opção de cada pad (no editor, desligada por omissão): se ativa, o pad arranca sozinho quando a
   música anterior da setlist termina — sozinha ou com fade-out (◣ ou toque no pad) — após o intervalo escolhido
