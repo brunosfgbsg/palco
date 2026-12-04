@@ -1,4 +1,6 @@
-# Palco — pads de áudio em setlists, para Mac e iPad (web app) — versões v0.xx até à v1.0 (teste ao vivo)
+# Palco — pads de áudio em setlists, para Mac e iPad (web app)
+
+*Designed and Developed by Bruno S. Gonçalves with Claude.*
 
 Cada setlist é uma grelha de pads que tocam músicas, com fade-in/out, loop, ponto de início,
 velocidade e tom e auto-play. Funciona offline depois de instalada.
@@ -31,7 +33,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 
 ## Usar
 - **Setlists**: existe sempre a “Setlist 1”. “＋ Setlist” cria outra. Cada separador mostra o nome e, por baixo,
-  quantas músicas tem. No fundo da setlist: Renomear, Limpar pads, Apagar (indisponíveis enquanto toca uma música dessa setlist). Os pads de cada setlist aparecem em grelha,
+  quantas músicas tem e a duração total (minutos; a partir de 1 h, horas e minutos — cada música do ponto de início ao fim, à velocidade do pad). No fundo da setlist: Renomear, Limpar pads, Apagar (indisponíveis enquanto toca uma música dessa setlist). Os pads de cada setlist aparecem em grelha,
   numerados; o próximo (para o ▶ da barra e para o auto-play) tem a marca ▶. O separador da setlist que tem
   um pad a tocar fica com uma luz verde a percorrer o contorno.
   **Deslizar o dedo para o lado** na zona dos pads muda para a setlist seguinte (dedo para a esquerda) ou anterior
@@ -54,7 +56,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   ■ parar já · ◣ fade out (repetir = corte; em pausa, retoma no ponto onde parou e faz o fade a partir daí).
   A pausa guarda a posição exata; retomar (▶ ou tocar no pad) arranca a música de novo num leitor limpo a partir
   desse ponto, com uma entrada suave (no Safari, retomar o mesmo leitor faz o som engasgar). Ao lado, a **timeline**: arrasta o cursor para avançar/recuar; por cima
-  do cursor vês o tempo decorrido e no fim da barra o tempo que falta.
+  do cursor vês o tempo decorrido e no fim da barra o tempo que falta. À direita, em grande, a **hora atual** (no iPhone fica ao lado dos botões).
 - **Auto-play** é uma opção de cada pad (no editor, desligada por omissão): se ativa, o pad arranca sozinho quando a
   música anterior da setlist termina — sozinha ou com fade-out (◣ ou toque no pad) — após o intervalo escolhido
   (padrão 1 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO” e, durante a espera, a contagem.
@@ -71,6 +73,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   a ordem das setlists. A música que está a tocar não é afetada.
 - **− ▦ +** (ao lado do volume): tamanho dos pads — 3 passos mais pequenos (até 50%, para ecrãs pequenos), o normal e
   4 maiores (até ao dobro). Fica guardado.
+- **Nomes compridos**: o nome aparece completo — a letra encolhe o necessário para caber no pad (até 65% do
+  tamanho normal, nunca abaixo de 12 px). Só se nem assim couber é que termina em “…”; nesse caso aumenta os pads.
 - **⋯**: verificar atualizações, cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
 
 ## Músicas e espaço

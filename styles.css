@@ -849,3 +849,42 @@ main.swipe-edge-prev > * { animation: swipe-edge-prev .28s ease-out; }
 main { overflow-x: hidden; }
 @keyframes swipe-edge-next { 40% { transform: translateX(-14px); } to { transform: none; } }
 @keyframes swipe-edge-prev { 40% { transform: translateX(14px); } to { transform: none; } }
+/* Créditos no fundo do menu ⋯ */
+.sheet-footer { margin-top: 6px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); text-align: center; font-size: 12px; color: var(--muted, #8e8e93); letter-spacing: .02em; }
+
+/* ---------- Relógio (hora atual) na barra de baixo ---------- */
+.clock {
+  flex: none;
+  height: 56px;                 /* a altura dos botões: a barra não cresce */
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 10px;
+  border-left: 1px solid var(--line);
+  font: 700 46px/1 -apple-system, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  color: var(--text);
+}
+@media (max-width: 600px) {
+  /* iPhone: botões e relógio na 1.ª linha, a timeline na 2.ª */
+  .transport .tbtns { flex: 1 1 0; min-width: 0; }
+  .transport .clock { order: 1; font-size: 40px; padding-left: 8px; }
+  .transport .timeline { order: 2; }
+}
+
+/* ---------- Nome completo no pad ----------
+   O pad tem altura fixa; o nome usa todo o espaço livre por cima da linha de baixo
+   (tempo, etiquetas) e a letra encolhe o necessário (ver fitNames em app.js). */
+.pad, .pad-add { height: max(64px, calc(118px * var(--ps))); min-height: 0; }
+.pad .pad-top { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.pad .pad-name {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-height: 1.2;
+  overflow: visible;             /* para o texto contornar o número (overflow cria um bloco à parte) */
+  overflow-wrap: anywhere;       /* só parte palavras se uma sozinha não couber */
+}
+/* O número fica "a flutuar" à esquerda: a 2.ª linha do nome já usa a largura toda */
+.pad .pad-top { display: block; }
+.pad .pad-top .pad-num { float: left; margin: 0 6px 0 0; position: relative; top: 1px; }
+.pad .pad-name.clamped { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }

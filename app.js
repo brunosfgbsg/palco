@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 53;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.52';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 58;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.2';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -24,6 +24,7 @@ const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
 const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
 const DEFAULT_GAP = 1;        // intervalo padrão do auto-play (segundos)
 const LONG_PRESS_MS = 500;
+const AUTHOR = 'Bruno S. Gonçalves';
 const DOUBLE_TAP_MS = 700;
 const CROWD_DEFAULT = 0.25;   // modo Público: volume (fração do volume do pad), por omissão 25%
 const CROWD_RAMP = 0.5;       // transição normal ↔ Público, em segundos    // 2.º toque no mesmo pad (ou no ◣) dentro deste tempo é ignorado
@@ -1378,6 +1379,7 @@ async function clearSetlist(sid) {
 function applyPadSize() {
   const i = clamp(Number(state.padSizeIdx ?? PAD_SIZE_NORMAL), 0, PAD_SIZES.length - 1);
   document.documentElement.style.setProperty('--ps', PAD_SIZES[i]);
+  fitNames();
   $('#size-minus').disabled = i === 0;
   $('#size-plus').disabled = i === PAD_SIZES.length - 1;
 }
@@ -1387,6 +1389,55 @@ function changePadSize(delta) {
   applyPadSize();
   save();
 }
+
+/**
+ * Nomes dos pads: mostrar o nome completo. A letra começa no tamanho normal e encolhe
+ * o necessário para o nome caber no pad, até um mínimo legível (65% do normal, nunca
+ * abaixo de 12 px). Só se nem assim couber é que o fim leva "…".
+ * O resultado fica em memória (nome + espaço disponível), para não medir sempre.
+ */
+const fitCache = new Map();
+function fitNames() {
+  const names = document.querySelectorAll('#main .pad .pad-name');
+  if (!names.length) return;
+  for (const el of names) { el.style.fontSize = ''; el.classList.remove('clamped'); el.style.webkitLineClamp = ''; }
+  for (const el of names) {
+    const box = el.parentElement; // .pad-top: o espaço que sobra no pad para o nome
+    const avail = box.clientHeight;
+    const base = parseFloat(getComputedStyle(el).fontSize) || 16;
+    const key = `${el.textContent}|${el.clientWidth}|${avail}|${base}`;
+    let res = fitCache.get(key);
+    if (!res) {
+      const min = Math.max(12, Math.round(base * 0.65 * 2) / 2);
+      const fits = () => el.scrollHeight <= avail + 1;
+      let size = base;
+      if (!fits()) {
+        let lo = min, hi = base;                // procura binária, ao meio píxel
+        el.style.fontSize = lo + 'px';
+        if (fits()) {
+          while (hi - lo > 0.5) {
+            const mid = Math.round(((lo + hi) / 2) * 2) / 2;
+            el.style.fontSize = mid + 'px';
+            if (fits()) lo = mid; else hi = mid;
+          }
+          size = lo;
+        } else {
+          size = min;
+        }
+      }
+      el.style.fontSize = size + 'px';
+      let lines = 0;
+      if (!fits()) lines = Math.max(1, Math.floor(avail / (size * 1.2)));
+      res = { size, lines };
+      if (fitCache.size > 2000) fitCache.clear();
+      fitCache.set(key, res);
+    }
+    el.style.fontSize = res.size + 'px';
+    if (res.lines) { el.classList.add('clamped'); el.style.webkitLineClamp = res.lines; }
+  }
+}
+let fitTimer = 0;
+window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitNames, 150); });
 
 function render() {
   schedulePreload();
@@ -1404,6 +1455,7 @@ function render() {
   $('#t-fade').classList.toggle('on', !!cv && !!cv.stopping);
   renderTabs();
   renderSetlist(currentSetlist());
+  fitNames();
   // Botões que não podem ser usados no pad que está a tocar
   const busy = audio.voices.has(ui.editingPadId);
   document.querySelectorAll('#editor [data-ed="replace"], #editor [data-ed="remove"], #editor [data-ed="deleteall"]')
@@ -1429,7 +1481,7 @@ function renderTabs() {
     ...state.setlists.map((s) => {
       const live = s.id === liveSid;
       return `<button class="tab sl ${ui.view === s.id ? 'active' : ''} ${live ? 'live' : ''}" data-view="${s.id}"
-        ${live ? `style="${phase}" title="Está a tocar um pad desta setlist"` : ''}><span class="tab-name">♫ ${esc(s.name)}</span><span class="tab-count">${s.items.length} ${s.items.length === 1 ? 'música' : 'músicas'}</span></button>`;
+        ${live ? `style="${phase}" title="Está a tocar um pad desta setlist"` : ''}><span class="tab-name">♫ ${esc(s.name)}</span><span class="tab-count">${s.items.length} ${s.items.length === 1 ? 'música' : 'músicas'}${s.items.length ? ' · ' + fmtTotal(setlistSeconds(s)) : ''}</span></button>`;
     }),
     `<button class="tab add" data-view="new">＋ Setlist</button>`,
   ].join('');
@@ -1521,6 +1573,40 @@ function setupSwipe(el) {
     if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || performance.now() - t0 > 700) return;
     switchSetlist(dx < 0 ? 1 : -1); // dedo para a esquerda = setlist seguinte
   }, { passive: true });
+}
+
+/**
+ * Duração total de uma setlist, em segundos: cada música do ponto de início ao fim,
+ * à velocidade do pad (as que estão em loop contam uma vez).
+ */
+function setlistSeconds(s) {
+  let t = 0;
+  for (const it of s.items) {
+    const p = padById(it.padId);
+    if (!p || !p.duration) continue;
+    t += Math.max(0, p.duration - (p.startTime || 0)) / speedOf(p);
+  }
+  return t;
+}
+
+/** "47 min" ou, a partir de 1 hora, "1 h 05 min". */
+function fmtTotal(sec) {
+  const m = sec > 0 ? Math.max(1, Math.round(sec / 60)) : 0;
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+/** Relógio da barra de baixo (hora atual, atualiza a cada segundo). */
+function setupClock() {
+  const el = $('#clock');
+  if (!el) return;
+  const upd = () => {
+    const d = new Date();
+    const txt = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if (el.textContent !== txt) el.textContent = txt;
+    setTimeout(upd, 1000 - (Date.now() % 1000) + 20);
+  };
+  upd();
 }
 
 function goToPlaying() {
@@ -1886,13 +1972,14 @@ function askText(title, value = '') {
 
 // ---------- Folha de opções ----------
 
-function showSheet(title, actions) {
+function showSheet(title, actions, footer = '') {
   const d = $('#sheet');
   d.innerHTML = `
     <div class="sheet">
       ${title ? `<div class="sheet-title">${esc(title)}</div>` : ''}
       ${actions.map((a, i) => `<button class="btn ${a.danger ? 'danger' : ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}
       <button class="btn" data-i="-1">Cancelar</button>
+      ${footer ? `<div class="sheet-footer">${esc(footer)}</div>` : ''}
     </div>`;
   d.onclick = (e) => {
     if (e.target === d) { d.close(); return; }
@@ -2152,7 +2239,7 @@ async function openMenu() {
     { label: `Verificar atualizações (tens a v${APP_LABEL})`, fn: () => checkForUpdate(true) },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
     { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
-  ]);
+  ], `Palco v${APP_LABEL} · Designed and Developed by ${AUTHOR}`);
 }
 
 // =====================================================================
@@ -2164,6 +2251,8 @@ function wire() {
   for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) {
     document.addEventListener(ev, unlockAudio, { capture: true });
   }
+
+  setupClock();
 
   // Deslize horizontal na zona dos pads: setlist anterior / seguinte
   setupSwipe($('#main'));
