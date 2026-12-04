@@ -31,13 +31,13 @@ body {
   flex-direction: column;
   /* A app ocupa exatamente o ecrã visível, presa aos 4 cantos (sem usar "100dvh"):
      no iPhone, a altura dinâmica do ecrã oscila durante a rotação e fazia a barra
-     de baixo tremer. Usam-se alturas estáveis (svh/lvh), que não mudam durante a rotação. */
+     de baixo tremer. A app mede a altura certa e fixa-a (ver setupAppHeight). */
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   height: 100vh;
-  height: 100svh;      /* no browser: altura "pequena" estável (nunca fica atrás das barras do Safari) */
+  height: var(--app-h, 100dvh); /* altura medida pela app (ver setupAppHeight em app.js) */
   overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
@@ -831,7 +831,3 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 @media (max-width: 600px) {
   .transport .timeline { flex-basis: 100%; }
 }
-
-/* App instalada (ecrã principal): ocupa o ecrã inteiro, com uma altura estável */
-@media (display-mode: standalone) { body { height: 100lvh; } }
-html.ios-standalone body { height: 100lvh; }

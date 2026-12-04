@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 42;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.42';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 43;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.43';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2205,7 +2205,35 @@ async function checkForUpdate(manual) {
   }
 }
 
+/**
+ * Altura da app. No iPhone, a altura do ecrã visível (dvh) oscila durante alguns segundos
+ * depois de rodar, entre o valor certo e um valor ~68 pt mais curto — a barra de baixo
+ * tremia. A app mede essa altura durante 2,5 s depois de cada rotação e fica com o MAIOR
+ * valor visto: a altura só cresce até ao valor certo (uma vez) e nunca fica a saltar.
+ */
+function setupAppHeight() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;height:100dvh;visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
+  let maxH = 0, lastW = window.innerWidth, until = 0, running = false;
+  const apply = (h) => document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+  const sample = () => {
+    const h = probe.getBoundingClientRect().height || window.innerHeight;
+    if (h > maxH + 0.5) { maxH = h; apply(h); }
+    if (performance.now() < until) requestAnimationFrame(sample); else running = false;
+  };
+  const start = () => {
+    if (window.innerWidth !== lastW) { lastW = window.innerWidth; maxH = 0; } // nova orientação
+    until = performance.now() + 2500;
+    if (!running) { running = true; requestAnimationFrame(sample); }
+  };
+  start();
+  window.addEventListener('resize', start);
+  window.addEventListener('orientationchange', start);
+}
+
 async function init() {
+  setupAppHeight();
   if (window.navigator.standalone) document.documentElement.classList.add('ios-standalone');
   try {
     db = await openDB();
