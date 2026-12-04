@@ -40,7 +40,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   Ficheiros (iPad) ou do Finder (Mac). Cada música passa a ser um pad da setlist aberta. O pad “+” não conta
   para o número de músicas, não se move nas reordenações e não tem toque longo. No Mac também podes arrastar ficheiros. Reimportar uma música que já existe usa o mesmo pad.
 - **Só toca um pad de cada vez.** Toque num pad: começa logo e o anterior termina de imediato.
-  Toque no que está a tocar: fade-out (outra vez durante o fade = corte). Um duplo toque rápido sem querer (menos de 0,7 s) conta só como um toque — também no ◣.
+  Toque no que está a tocar: fade-out; tocar outra vez durante o fade **reverte-o** (o volume volta a subir ao que estava e a música continua). Para cortar de imediato: ■, ou ◣ outra vez durante o fade. Um duplo toque rápido sem querer (menos de 0,7 s) conta só como um toque — também no ◣.
 - **Cores**: todos os pads novos são azuis. O que está a tocar fica verde (laranja no fade-out, amarelo em pausa).
   A mesma música noutra setlist (ou repetida) mantém a sua cor e tem só uma luz amarelo-torrado a rodar.
   Depois de tocar fica com a sua cor mais escura e esbatida e o rótulo **PLAYED** (desaparece quando a app é fechada; em ⋯ também o podes limpar em todas as setlists).

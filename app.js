@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 49;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.48';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 50;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.49';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1023,8 +1023,35 @@ function stopPad(padId, fade, escalate = true) {
   }
   if (!audio.ctx || fade <= 0.01 || engineIdle(v)) { endByFade(v); return; }
   v.stopping = true;
-  ramp(v.slot.gain.gain, 0, fade);
+  const g = v.slot.gain.gain;
+  v.fadeFrom = g.value;                    // volume antes do fade (para poder reverter)
+  v.fadeStart = audio.ctx.currentTime;
+  v.fadeDur = fade;
+  ramp(g, 0, fade);
   v.stopTimer = setTimeout(() => endByFade(v), fade * 1000 + 150);
+  render();
+}
+
+/**
+ * Reverter um fade-out em curso (toque sem querer no pad): o volume volta a subir,
+ * suavemente, até ao que estava antes do fade, e a música continua.
+ */
+function revertFade(v) {
+  if (!v || !v.stopping || !audio.ctx || audio.voices.get(v.padId) !== v) return;
+  clearTimeout(v.stopTimer);
+  v.stopTimer = null;
+  v.stopping = false;
+  const pad = padById(v.padId);
+  const target = v.fadeFrom != null ? v.fadeFrom : (pad ? pad.volume : 1);
+  // Volume neste instante, calculado pela mesma curva do fade (não depende do browser).
+  const t = clamp((audio.ctx.currentTime - v.fadeStart) / (v.fadeDur || 1), 0, 1);
+  const now = target * (1 - t) * (1 - t);
+  // Sobe ao mesmo ritmo a que desceu (entre 0,3 s e 2 s).
+  const back = clamp(audio.ctx.currentTime - v.fadeStart, 0.3, 2);
+  const g = v.slot.gain.gain;
+  setGain(g, now);
+  ramp(g, target, back);
+  v.fadeUntil = audio.ctx.currentTime + back;
   render();
 }
 
@@ -2097,6 +2124,7 @@ function wire() {
       const v = audio.voices.get(pad.id);
       if (v && el.classList.contains('echo')) { goToPlaying(); return; } // "eco": ir ter com o pad que toca
       if (v && v.paused) resumeVoice(v);
+      else if (v && v.stopping) revertFade(v);      // toque durante o fade-out: reverte-o
       else if (v) stopPad(pad.id, fadeTimeOf(pad));
       else playItem(ui.view, Number(el.dataset.index));
     },
