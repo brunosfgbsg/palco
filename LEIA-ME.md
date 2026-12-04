@@ -79,7 +79,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   descodificada inteira e o som deixa de depender de leituras do ficheiro a meio (a causa dos engasgos). O Palco
   prepara sempre o próximo pad da setlist e o seguinte; ficam em memória só 3 músicas (~10 MB por minuto de música).
   Um pad que ainda não estava preparado (p. ex. o primeiro toque depois de abrir a app, ou fora da ordem da setlist)
-  mostra **A preparar…** durante um instante e arranca logo a seguir.
+  fica vermelho e mostra **A preparar…** durante um instante e arranca logo a seguir.
 - **Velocidade** (v0.45): a versão em memória já vem com a velocidade aplicada (calculada antes, com qualidade, sem
   mudar o tom). Por isso a velocidade de um pad **só se muda com esse pad parado** — pode ser enquanto outro toca.
   Depois de mudar, a preparação demora uns segundos; se o pad for o próximo da setlist, fica pronta sozinha.

@@ -831,3 +831,5 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 .spd-group.locked input, .spd-group.locked .step { cursor: not-allowed; }
 .pad.preparing .pad-time { animation: prep-blink 1s ease-in-out infinite; }
 @keyframes prep-blink { 50% { opacity: .35; } }
+/* A preparar a música (instantes): vermelho suave — o toque foi reconhecido */
+.pad.playing.preparing { background: #c8281c; --ring: #ffd0cc; --fill: linear-gradient(160deg, #ff6b5e, #c8281c); box-shadow: 0 0 22px rgba(255,69,58,.45); }
