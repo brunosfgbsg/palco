@@ -34,6 +34,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   quantas músicas tem. No fundo da setlist: Renomear, Limpar pads, Apagar (indisponíveis enquanto toca uma música dessa setlist). Os pads de cada setlist aparecem em grelha,
   numerados; o próximo (para o ▶ da barra e para o auto-play) tem a marca ▶. O separador da setlist que tem
   um pad a tocar fica com uma luz verde a percorrer o contorno.
+  **Deslizar o dedo para o lado** na zona dos pads muda para a setlist seguinte (dedo para a esquerda) ou anterior
+  (dedo para a direita) — no iPad e iPhone; não funciona no modo Editar.
 - **Limpar pads da setlist** (fundo da setlist): deixa-a vazia. Os pads que só existiam nela são apagados
   (com as músicas, se nenhum outro pad as usar); os que estão noutras setlists continuam lá. A app avisa antes.
 - **Pad “+”** (sempre o último da setlist, verde com contorno tracejado): escolhe músicas da app

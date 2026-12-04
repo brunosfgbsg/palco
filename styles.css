@@ -118,6 +118,8 @@ main {
   min-height: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;          /* o deslize horizontal é da app (mudar de setlist) */
+  overscroll-behavior-x: none;
 }
 
 /* ---------- Grelha de pads ---------- */
@@ -839,3 +841,11 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 .pad-add { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 /* Modo Público (volume baixo para o público cantar): verde esbatido — continua a tocar */
 .pad.playing.crowd { background: #1d4a2e; --ring: #8fd9a8; --fill: linear-gradient(160deg, #2f7048, #1b4229); box-shadow: 0 0 14px rgba(48,209,88,.22); }
+
+/* Mudar de setlist com deslize: a nova entra pelo lado; nas pontas, um pequeno "bater" */
+main.swipe-edge-next > * { animation: swipe-edge-next .28s ease-out; }
+main.swipe-edge-prev > * { animation: swipe-edge-prev .28s ease-out; }
+.swipe-ghost { position: fixed; overflow: hidden; pointer-events: none; z-index: 5; }
+main { overflow-x: hidden; }
+@keyframes swipe-edge-next { 40% { transform: translateX(-14px); } to { transform: none; } }
+@keyframes swipe-edge-prev { 40% { transform: translateX(14px); } to { transform: none; } }

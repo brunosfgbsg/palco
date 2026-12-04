@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 51;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.50';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 53;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.52';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1440,6 +1440,89 @@ function renderTabs() {
  * ou a primeira vez que o pad aparece nessa setlist).
  */
 /** Leva o utilizador à setlist onde está o pad a tocar e mostra-o (destaque breve). */
+/**
+ * Mostrar outra setlist com uma transição de página: a atual sai para um lado e a nova
+ * entra pelo outro (0,3 s). dir = +1 seguinte (entra pela direita), −1 anterior.
+ */
+function showSetlist(sid, dir) {
+  const main = $('#main');
+  if (!sid || sid === ui.view) return;
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let ghost = null;
+  if (!reduce && main.animate) {
+    // "Fotografia" da setlist atual, por cima da zona dos pads, para a fazer sair
+    const r = main.getBoundingClientRect();
+    ghost = document.createElement('div');
+    ghost.className = 'swipe-ghost';
+    Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    const inner = document.createElement('div');
+    inner.style.transform = `translateY(${-main.scrollTop}px)`;
+    for (const c of main.children) inner.appendChild(c.cloneNode(true));
+    ghost.appendChild(inner);
+    document.body.appendChild(ghost);
+  }
+  ui.view = sid;
+  render();
+  main.scrollTop = 0;
+  const tab = document.querySelector('#tabs .tab.active');
+  if (tab) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!ghost) return;
+  const opts = { duration: 300, easing: 'cubic-bezier(.2,.7,.2,1)' };
+  const out = ghost.animate([{ transform: 'none', opacity: 1 },
+    { transform: `translateX(${dir > 0 ? -45 : 45}%)`, opacity: 0 }], opts);
+  for (const c of main.children) {
+    c.animate([{ transform: `translateX(${dir > 0 ? 60 : -60}%)`, opacity: 0 },
+      { transform: 'none', opacity: 1 }], opts);
+  }
+  const done = () => ghost.remove();
+  out.onfinish = done;
+  setTimeout(done, 600);
+}
+
+/**
+ * Mudar de setlist com um deslize horizontal na zona dos pads (dir = +1 seguinte, −1 anterior).
+ * Nas pontas não dá a volta: a grelha só "bate" ligeiramente.
+ */
+function switchSetlist(dir) {
+  const main = $('#main');
+  const i = state.setlists.findIndex((x) => x.id === ui.view);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= state.setlists.length) {
+    main.classList.remove('swipe-edge-next', 'swipe-edge-prev');
+    void main.offsetWidth; // reiniciar a animação
+    const cls = dir > 0 ? 'swipe-edge-next' : 'swipe-edge-prev';
+    main.classList.add(cls);
+    clearTimeout(main._swipeT);
+    main._swipeT = setTimeout(() => main.classList.remove(cls), 300);
+    return;
+  }
+  showSetlist(state.setlists[j].id, dir);
+}
+
+/**
+ * Deslize horizontal com um dedo na zona dos pads. Tem de ser claramente horizontal
+ * (pelo menos 70 px e o dobro do movimento vertical) e rápido (< 0,7 s) — assim não
+ * se confunde com o scroll nem com toques. Desligado no modo Editar.
+ */
+function setupSwipe(el) {
+  let sx = 0, sy = 0, t0 = 0, tracking = false;
+  el.addEventListener('touchstart', (e) => {
+    tracking = e.touches.length === 1 && !ui.reorder && !ui.dragging;
+    if (!tracking) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; t0 = performance.now();
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => { if (e.touches.length !== 1) tracking = false; }, { passive: true });
+  el.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || performance.now() - t0 > 700) return;
+    switchSetlist(dx < 0 ? 1 : -1); // dedo para a esquerda = setlist seguinte
+  }, { passive: true });
+}
+
 function goToPlaying() {
   const v = currentVoice();
   if (!v) return;
@@ -2082,15 +2165,19 @@ function wire() {
     document.addEventListener(ev, unlockAudio, { capture: true });
   }
 
+  // Deslize horizontal na zona dos pads: setlist anterior / seguinte
+  setupSwipe($('#main'));
+
   // Separadores (setlists)
   $('#tabs').addEventListener('click', (e) => {
     if (ui.justDragged && performance.now() - ui.justDragged < 400) return; // clique no fim de um arrasto
     const b = e.target.closest('[data-view]');
     if (!b) return;
     if (b.dataset.view === 'new') { newSetlist(); return; }
-    ui.view = b.dataset.view;
-    render();
-    $('#main').scrollTop = 0;
+    if (b.dataset.view === ui.view) return;
+    const from = state.setlists.findIndex((x) => x.id === ui.view);
+    const to = state.setlists.findIndex((x) => x.id === b.dataset.view);
+    showSetlist(b.dataset.view, to > from ? 1 : -1); // mesma transição que o deslize
   });
 
   // Modo Editar: arrastar os separadores muda a ordem das setlists
