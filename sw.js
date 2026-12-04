@@ -5,14 +5,15 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumentar o número aqui E em APP_VERSION (app.js).
 
-// LABEL: 0.43
-const CACHE = 'palco-v43';
+// LABEL: 0.45
+const CACHE = 'palco-v46';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './pitch-worklet.js',
+  './stretch-worker.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

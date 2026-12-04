@@ -10,15 +10,16 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 43;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.43';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 46;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.45';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
   blue: '#0090ff', indigo: '#3e63dd', purple: '#8e4ec6', pink: '#d6409f', gray: '#6f6e77',
 };
 const COLOR_KEYS = Object.keys(COLORS);
-const POOL_SIZE = 3;          // só toca um pad de cada vez; os restantes elementos são reserva
+const POOL_SIZE = 2;          // saídas de som: a que toca + uma de reserva (retomar, auto-play)
+const BUFFER_CACHE_MAX = 3;   // músicas descodificadas em memória (a que toca + as 2 seguintes)
 const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
 const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
 const DEFAULT_GAP = 1;        // intervalo padrão do auto-play (segundos)
@@ -80,6 +81,11 @@ function toast(msg, ms = 2600) {
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  $('#toast').classList.remove('show');
 }
 
 // =====================================================================
@@ -269,50 +275,151 @@ async function importAudioFiles(fileList) {
   toast(parts.join(' ') || 'Nada importado.', failed.length ? 12000 : 5000);
 }
 
-const urlCache = new Map(); // fileId -> object URL
+// ---------- Músicas em memória ----------
+//
+// Antes de tocar, cada música é descodificada inteira para a memória e toca a partir daí,
+// dentro do motor de som — sem leituras do ficheiro a meio (que no iPad faziam o som engasgar).
+// Ficam em memória só a que está a tocar e as 2 seguintes da setlist (~10 MB por minuto).
+// Com velocidade diferente de 100%, a versão em memória já vem com a velocidade aplicada
+// (calculada antes, com qualidade, em stretch-worker.js) — por isso a velocidade de um pad
+// só se pode mudar com esse pad parado.
 
-const URL_CACHE_MAX = 3; // músicas mantidas em memória (as mais recentes)
+const bufCache = new Map();  // chave (ficheiro|velocidade) -> { p: Promise, buf: AudioBuffer|null }
+const bufFailed = new Map(); // chave -> nº de falhas (não insistir em ficheiros que não descodificam)
+let decodeChain = Promise.resolve();
 
-async function padURL(pad) {
-  let url = urlCache.get(pad.fileId);
-  if (url) {
-    // marcar como a mais recente
-    urlCache.delete(pad.fileId);
-    urlCache.set(pad.fileId, url);
-    return url;
+const speedOf = (pad) => clamp(Math.round((Number(pad.speed) || 1) * 100) / 100, 0.5, 2);
+const bufKey = (fileId, speed) => `${fileId}|${speed.toFixed(2)}`;
+
+function decodeData(ctx, data) {
+  return new Promise((res, rej) => {
+    try {
+      const p = ctx.decodeAudioData(data, res, rej);
+      if (p && typeof p.then === 'function') p.then(res, rej);
+    } catch (e) { rej(e); }
+  });
+}
+
+// Worker que muda a velocidade sem mudar o tom (criado só quando é preciso).
+let stretchWorker = null, stretchSeq = 0;
+const stretchJobs = new Map();
+function stretchBuffer(ctx, buf, speed) {
+  if (!stretchWorker) {
+    stretchWorker = new Worker('stretch-worker.js');
+    stretchWorker.onmessage = (e) => {
+      const job = stretchJobs.get(e.data.id);
+      if (!job) return;
+      stretchJobs.delete(e.data.id);
+      if (e.data.error) job.rej(new Error(e.data.error)); else job.res(e.data.chans);
+    };
+    stretchWorker.onerror = (e) => {
+      for (const job of stretchJobs.values()) job.rej(new Error('falha a mudar a velocidade'));
+      stretchJobs.clear();
+      stretchWorker = null;
+      e.preventDefault?.();
+    };
   }
-  const rec = await dbGet('blobs', pad.fileId);
-  if (!rec) throw new Error('ficheiro de áudio em falta');
-  url = URL.createObjectURL(new Blob([rec.data], { type: rec.type }));
-  urlCache.set(pad.fileId, url);
-  pruneURLCache();
-  return url;
+  const chans = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c).slice());
+  const id = ++stretchSeq;
+  return new Promise((res, rej) => {
+    stretchJobs.set(id, { res, rej });
+    stretchWorker.postMessage({ id, chans, speed }, chans.map((c) => c.buffer));
+  }).then((out) => {
+    const nb = ctx.createBuffer(out.length, out[0].length, buf.sampleRate);
+    out.forEach((c, i) => nb.copyToChannel(c, i));
+    return nb;
+  });
+}
+
+/** Música pronta em memória (ou null). Marca-a como usada recentemente. */
+function readyBuffer(key) {
+  const e = bufCache.get(key);
+  if (!e || !e.buf) return null;
+  bufCache.delete(key);
+  bufCache.set(key, e);
+  return e.buf;
 }
 
 /**
- * Liberta da memória as músicas tocadas há mais tempo, mantendo só as últimas
- * URL_CACHE_MAX (nunca a que está a tocar). Assim, num espetáculo longo, a memória
- * usada não cresce com o número de músicas tocadas.
+ * Prepara uma música em memória. Em segundo plano, uma de cada vez; com `urgent`
+ * (vai tocar já) começa logo, sem esperar pelas outras.
  */
-function pruneURLCache() {
-  const inUse = new Set([...audio.voices.values()].map((v) => v.fileId));
-  for (const fileId of [...urlCache.keys()]) {
-    if (urlCache.size <= URL_CACHE_MAX) break;
-    if (!inUse.has(fileId)) forgetURL(fileId);
+function prepareBuffer(fileId, speed, urgent = false) {
+  const key = bufKey(fileId, speed);
+  if (!audio.ctx || !fileId) return Promise.reject(new Error('motor de som desligado'));
+  const have = bufCache.get(key);
+  if (have) return have.p;
+  if (!urgent && (bufFailed.get(key) || 0) >= 2) return Promise.reject(new Error('não foi possível ler o áudio'));
+  const entry = { p: null, buf: null };
+  const job = async () => {
+    if (bufCache.get(key) !== entry) throw new Error('cancelado');   // já não é preciso
+    const ctx = audio.ctx;
+    if (!ctx) throw new Error('motor de som desligado');
+    const rec = await dbGet('blobs', fileId);
+    if (!rec) throw new Error('ficheiro de áudio em falta');
+    let buf = await decodeData(ctx, rec.data);
+    if (Math.abs(speed - 1) > 0.001) buf = await stretchBuffer(ctx, buf, speed);
+    if (bufCache.get(key) === entry) {
+      entry.buf = buf;
+      bufFailed.delete(key);
+    }
+    return buf;
+  };
+  bufCache.set(key, entry); // antes de começar: o trabalho confirma que ainda é preciso
+  if (urgent) entry.p = job();
+  else entry.p = decodeChain = decodeChain.catch(() => {}).then(job);
+  entry.p.then(() => pruneBufCache(upcomingKeys()), (err) => {
+    if (bufCache.get(key) === entry) {
+      bufCache.delete(key);
+      if (audio.ctx && err.message !== 'cancelado') bufFailed.set(key, (bufFailed.get(key) || 0) + 1);
+    }
+  });
+  return entry.p;
+}
+
+/** O próximo da setlist e o seguinte: { key, fileId, speed }. */
+function upcoming() {
+  const list = [];
+  const sid = (ui.current && ui.current.setlistId) || ui.view;
+  const s = setlistById(sid);
+  if (!s) return list;
+  for (let k = nextIndex(sid); k < s.items.length && list.length < 2; k++) {
+    const p = padById(s.items[k].padId);
+    if (!p) continue;
+    const speed = speedOf(p), key = bufKey(p.fileId, speed);
+    if (!list.some((x) => x.key === key)) list.push({ key, fileId: p.fileId, speed });
+  }
+  return list;
+}
+const upcomingKeys = () => new Set(upcoming().map((x) => x.key));
+
+/** Liberta as músicas que já não são precisas (nunca a que está a tocar). */
+function pruneBufCache(protect) {
+  for (const v of audio.voices.values()) protect.add(v.key);
+  for (const key of [...bufCache.keys()]) {
+    if (bufCache.size <= BUFFER_CACHE_MAX) break;
+    if (!protect.has(key)) bufCache.delete(key);
   }
 }
 
-function forgetURL(fileId) {
-  const url = urlCache.get(fileId);
-  if (url) URL.revokeObjectURL(url);
-  urlCache.delete(fileId);
+function preloadUpcoming() {
+  if (!audio.ctx) return;
+  const list = upcoming();
+  pruneBufCache(new Set(list.map((x) => x.key)));
+  for (const x of list) prepareBuffer(x.fileId, x.speed).catch(() => {});
 }
 
+let preloadTimer = 0;
+function schedulePreload() {
+  clearTimeout(preloadTimer);
+  preloadTimer = setTimeout(preloadUpcoming, 400);
+}
 /** Apaga a cópia guardada se nenhum pad a usa e nada a está a tocar. */
 function releaseFile(fileId) {
   if (state.pads.some((p) => p.fileId === fileId)) return false;
   if ([...audio.voices.values()].some((v) => v.fileId === fileId)) return false;
-  forgetURL(fileId);
+  for (const key of [...bufCache.keys()]) if (key.startsWith(fileId + '|')) bufCache.delete(key);
   dbDel('blobs', fileId).catch(() => {});
   return true;
 }
@@ -518,38 +625,22 @@ async function cleanupOrphans() {
 }
 
 // =====================================================================
-// Motor de áudio
+// Motor de áudio (tudo em memória)
 // =====================================================================
 
 const audio = {
   ctx: null,
   master: null,
-  pool: [],               // { el, source, pitch, gain, voice, primed }
+  pool: [],               // saídas: { input, source, pitch, routedPitch, gain, voice }
   voices: new Map(),      // padId -> voice (no máximo uma)
   unlocked: false,
-  silent: null,
   pitchStatus: 'por iniciar', // 'ativo' | 'indisponível: …'
-  diag: { waiting: 0, stalled: 0, interrupted: 0 }, // contagem de falhas (ver ⋯)
+  diag: { interrupted: 0, plays: 0, waited: 0 }, // contagem (ver ⋯)
 };
 
-/** WAV de silêncio, usado para "desbloquear" os elementos <audio> no iOS. */
-function silentWavURL() {
-  const sr = 8000, n = 800;
-  const buf = new ArrayBuffer(44 + n * 2);
-  const v = new DataView(buf);
-  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE');
-  w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  w(36, 'data'); v.setUint32(40, n * 2, true);
-  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-}
-
 /**
- * Tem de correr dentro de um gesto do utilizador (toque, clique, tecla).
- * O iPad só deixa tocar som depois disso. Criamos um conjunto fixo de
- * elementos <audio> e "tocamo-los" em silêncio: a partir daí podem tocar
- * por programação (necessário para o auto-play da setlist).
+ * Tem de correr dentro de um gesto do utilizador (toque, clique, tecla):
+ * o iPad só deixa o motor de som arrancar depois disso.
  */
 function unlockAudio(e) {
   if (e && e.type === 'keydown' && e.key === 'Escape') return; // Esc não conta como gesto
@@ -563,10 +654,10 @@ function unlockAudio(e) {
   }
   if (audio.unlocked) {
     if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
-    primeSlots();
     return;
   }
   audio.unlocked = true;
+  // 'playback': o som sai mesmo com o iPad/iPhone em modo silencioso
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -576,44 +667,35 @@ function unlockAudio(e) {
   audio.master.gain.value = state.masterVolume;
   audio.master.connect(audio.ctx.destination);
   audio.ctx.onstatechange = () => {
+    if (!audio.ctx) return;
     if (audio.ctx.state !== 'running') audio.diag.interrupted++;
     const v = currentVoice();
     if (audio.ctx.state !== 'running' && v && !v.paused) {
       toast('O áudio foi interrompido pelo sistema. Toca em ▶ para continuar.', 6000);
     }
   };
+  // Desbloqueio no iOS: um instante de silêncio tocado dentro do gesto.
+  try {
+    const b = audio.ctx.createBuffer(1, 1, audio.ctx.sampleRate);
+    const s = audio.ctx.createBufferSource();
+    s.buffer = b;
+    s.connect(audio.ctx.destination);
+    s.start(0);
+  } catch {}
 
-  audio.silent = silentWavURL();
   for (let i = 0; i < POOL_SIZE; i++) {
-    const el = new Audio();
-    el.preload = 'auto';
-    el.setAttribute('playsinline', '');
-    // Diagnóstico: o leitor ficou à espera de dados a meio da música (engasgo de leitura)
-    el.addEventListener('waiting', () => { if (!el.paused) audio.diag.waiting++; });
-    el.addEventListener('stalled', () => { if (!el.paused) audio.diag.stalled++; });
-    const source = audio.ctx.createMediaElementSource(el);
+    // fonte (nova a cada arranque) → entrada fixa → [tom] → volume do pad → volume geral
+    const input = audio.ctx.createGain();
     const gain = audio.ctx.createGain();
     gain.gain.value = 0;
-    source.connect(gain);
+    input.connect(gain);
     gain.connect(audio.master);
-    audio.pool.push({ el, source, pitch: null, routedPitch: false, gain, voice: null, primed: false });
+    audio.pool.push({ input, source: input, pitch: null, routedPitch: false, gain, voice: null });
   }
-  primeSlots();
   audio.ctx.resume().catch(() => {});
   setupPitch();
   requestWakeLock();
-}
-
-/** Toca silêncio em cada elemento livre ainda não desbloqueado. */
-function primeSlots() {
-  for (const slot of audio.pool) {
-    if (slot.primed || slot.voice) continue;
-    slot.el.src = audio.silent;
-    const p = slot.el.play();
-    if (p) {
-      p.then(() => { slot.primed = true; if (!slot.voice) slot.el.pause(); }).catch(() => {});
-    }
-  }
+  schedulePreload();
 }
 
 function acquireSlot(avoid = null) {
@@ -623,21 +705,6 @@ function acquireSlot(avoid = null) {
     hardStop(slot.voice);
   }
   return slot;
-}
-
-function waitFor(el, eventName, timeout = 5000) {
-  return new Promise((resolve, reject) => {
-    const ok = () => { cleanup(); resolve(); };
-    const err = () => { cleanup(); reject(new Error('não foi possível ler o áudio')); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error('tempo esgotado a carregar o áudio')); }, timeout);
-    function cleanup() {
-      clearTimeout(timer);
-      el.removeEventListener(eventName, ok);
-      el.removeEventListener('error', err);
-    }
-    el.addEventListener(eventName, ok);
-    el.addEventListener('error', err);
-  });
 }
 
 /**
@@ -680,15 +747,24 @@ function ramp(param, target, duration) {
   }
 }
 
+/** Rampa linear curta (entradas/saídas rápidas, sem estalidos). */
+function quickRamp(param, target, secs) {
+  try {
+    const t = audio.ctx.currentTime;
+    param.cancelScheduledValues(0);
+    param.setValueAtTime(param.value, t);
+    param.linearRampToValueAtTime(target, t + secs);
+  } catch { setGain(param, target); }
+}
+
 /**
- * Desliga por completo o motor de som (contexto de áudio e leitores) para ser criado
- * de novo no próximo gesto. As músicas preparadas em memória mantêm-se.
+ * Desliga por completo o motor de som para ser criado de novo no próximo gesto.
+ * As músicas preparadas em memória mantêm-se.
  */
 function teardownAudio() {
   for (const slot of audio.pool) {
-    try { slot.el.onended = slot.el.onerror = slot.el.onpause = null; slot.el.pause(); } catch {}
-    try { slot.el.removeAttribute('src'); slot.el.load(); } catch {}
-    try { slot.source.disconnect(); } catch {}
+    if (slot.voice) stopSource(slot.voice);
+    try { slot.input.disconnect(); slot.gain.disconnect(); } catch {}
     try { slot.pitch && slot.pitch.disconnect(); } catch {}
   }
   try { audio.ctx && audio.ctx.close(); } catch {}
@@ -702,8 +778,8 @@ function teardownAudio() {
 }
 
 /**
- * Tom: carrega o pitch shifter (pitch-worklet.js; se falhar, a mesma lógica via blob)
- * e insere-o entre cada <audio> e o seu volume.
+ * Tom: carrega o pitch shifter (pitch-worklet.js; se falhar, a mesma lógica via blob).
+ * Só entra no caminho do som quando o tom do pad é diferente de 0 (ver routeSlot).
  */
 async function setupPitch() {
   try {
@@ -717,7 +793,6 @@ async function setupPitch() {
     }
     if (audio.ctx !== ctx) return; // o motor foi reconstruído entretanto
     for (const slot of audio.pool) {
-      // O processador só entra no caminho do som quando o tom é diferente de 0 (ver routeSlot).
       slot.pitch = new AudioWorkletNode(audio.ctx, 'pitch-shifter',
         { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
       slot.routedPitch = false;
@@ -730,22 +805,8 @@ async function setupPitch() {
   }
 }
 
-/** Tom: em meios-tons, sem mudar a velocidade. */
-/** A velocidade usa sempre o motor do browser (preservesPitch). */
-function speedEngine() { return 'browser'; }
-
-/** Tom (meios-tons) a aplicar no processador: o do pad + a correção da velocidade, se for o caso. */
-function effectiveSemitones(v, pad) {
-  let semis = Number(pad.pitch) || 0;
-  if (speedEngine() === 'palco') {
-    const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
-    semis -= 12 * Math.log2(rate);
-  }
-  return semis;
-}
-
 /**
- * Caminho do som de um elemento: direto (<audio> → volume) ou pelo processador de tom.
+ * Caminho do som: direto (música → volume) ou pelo processador de tom.
  * Com o tom a 0 o som vai direto — o processador nem corre, o que poupa o iPad.
  */
 function routeSlot(slot, usePitch) {
@@ -768,92 +829,41 @@ function routeSlot(slot, usePitch) {
 
 /** Tom: em meios-tons, sem mudar a velocidade. Transição suave (~30 ms) para não estalar. */
 function applyPitch(v, pad) {
-  if (!v || !pad) return;
-  routeSlot(v.slot, Math.abs(effectiveSemitones(v, pad)) > 0.001);
+  if (!v || !pad || !v.slot) return;
+  const semis = Number(pad.pitch) || 0;
+  routeSlot(v.slot, Math.abs(semis) > 0.001);
   if (!v.slot.pitch || !v.slot.routedPitch) return;
   try {
     const p = v.slot.pitch.parameters.get('semitones');
     const t = audio.ctx.currentTime;
     p.cancelScheduledValues(0);
-    if (v.started) p.setTargetAtTime(effectiveSemitones(v, pad), t, 0.03); // a tocar: transição suave
-    else p.setValueAtTime(effectiveSemitones(v, pad), t);                  // a arrancar: valor certo logo
+    if (v.started) p.setTargetAtTime(semis, t, 0.03); // a tocar: transição suave
+    else p.setValueAtTime(semis, t);                  // a arrancar: valor certo logo
   } catch { /* ignorar */ }
-}
-
-/** Velocidade: muda o andamento mantendo o tom (pelo motor escolhido). */
-function applySpeed(v, pad) {
-  if (!v || !pad) return;
-  const el = v.slot.el;
-  const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
-  const keep = speedEngine() === 'browser';
-  // preservesPitch só se muda quando é preciso: mudá-lo reinicia o processamento do browser.
-  if (el.preservesPitch !== keep) el.preservesPitch = keep;
-  if ('webkitPreservesPitch' in el && el.webkitPreservesPitch !== keep) el.webkitPreservesPitch = keep;
-  if (el.defaultPlaybackRate !== rate) el.defaultPlaybackRate = rate;
-  if (Math.abs(el.playbackRate - rate) > 0.0005) el.playbackRate = rate;
-  applyPitch(v, pad);
-}
-
-/**
- * Mudar a velocidade com a música a tocar.
- * Motor 'palco': muda logo (é só acelerar/abrandar + corrigir o tom), sem cortes.
- * Motor 'browser': junta alterações (máx. ~4/s) e baixa o volume ~25 ms durante a mudança
- * para esconder a pequena falha que o browser faz ao reajustar.
- */
-let speedTimer = null, speedLast = 0;
-function applySpeedLive(v, pad, immediate = false) {
-  if (!v || !pad) return;
-  const own = speedEngine() === 'palco';
-  const run = () => {
-    speedTimer = null;
-    speedLast = performance.now();
-    if (audio.voices.get(pad.id) !== v) return;
-    const el = v.slot.el;
-    const rate = clamp(Number(pad.speed) || 1, 0.5, 2);
-    if (Math.abs(el.playbackRate - rate) < 0.0005) return;
-    const g = v.slot.gain.gain;
-    const canDip = !own && audio.ctx && !v.stopping && !v.paused && audio.ctx.currentTime >= v.fadeUntil;
-    if (!canDip) { applySpeed(v, pad); return; }
-    try {
-      const t0 = audio.ctx.currentTime;
-      g.cancelScheduledValues(0);
-      g.setValueAtTime(g.value, t0);
-      g.linearRampToValueAtTime(0, t0 + 0.025);
-    } catch { /* ignorar */ }
-    setTimeout(() => {
-      if (audio.voices.get(pad.id) !== v) return;
-      applySpeed(v, pad);
-      if (v.stopping || v.paused) return;
-      try {
-        const t1 = audio.ctx.currentTime;
-        g.cancelScheduledValues(0);
-        g.setValueAtTime(0, t1);
-        g.linearRampToValueAtTime(pad.volume, t1 + 0.06);
-      } catch { setGain(g, pad.volume); }
-    }, 35);
-  };
-  clearTimeout(speedTimer);
-  const minGap = own ? 60 : 250;
-  const wait = immediate ? 0 : Math.max(0, minGap - (performance.now() - speedLast));
-  speedTimer = setTimeout(run, wait);
 }
 
 /**
  * Tocar um pad. opts.from = posição de arranque (retomar depois de pausa);
- * opts.quickIn = entrada suave curta; opts.avoidSlot = usar outro leitor (leitor limpo).
+ * opts.quickIn = entrada suave curta; opts.avoidSlot = usar outra saída.
+ * Se a música ainda não estiver em memória, é preparada primeiro (o pad mostra
+ * "A preparar…") e arranca assim que estiver pronta.
  */
 async function playPad(pad, sid = null, opts = {}) {
   unlockAudio();
   // Só um pad de cada vez: o que estiver a tocar (ou em fade) termina já.
   for (const v of [...audio.voices.values()]) hardStop(v);
+  if (!audio.ctx) { toast('Toca outra vez para ativar o som.'); return; }
 
+  const speed = speedOf(pad);
+  const key = bufKey(pad.fileId, speed);
   const slot = acquireSlot(opts.avoidSlot || null);
-  const loopStart = Math.max(0, pad.startTime || 0);
   const voice = {
-    padId: pad.id, fileId: pad.fileId, slot,
+    padId: pad.id, fileId: pad.fileId, key, slot,
+    buffer: null, rate: speed, src: null, t0: 0, off0: 0,
     loop: pad.loop,
-    startTime: loopStart,                                   // ponto de início / de repetição
-    seekTo: opts.from != null ? Math.max(0, opts.from) : loopStart, // onde arranca agora
+    startTime: Math.max(0, pad.startTime || 0),   // ponto de início / de repetição (tempo da música)
+    seekTo: opts.from != null ? Math.max(0, opts.from) : Math.max(0, pad.startTime || 0),
+    preparing: true,
     stopping: false,
     paused: false,
     started: false,
@@ -864,96 +874,131 @@ async function playPad(pad, sid = null, opts = {}) {
   };
   slot.voice = voice;
   audio.voices.set(pad.id, voice);
-  render();
-
-  const el = slot.el;
   const stillCurrent = () => audio.voices.get(pad.id) === voice;
 
-  try {
-    const url = await padURL(pad);
-    if (!stillCurrent()) return;
-    el.onended = null;
-    el.onerror = null;
-    el.onpause = null;
-    el.pause();
-    el.loop = voice.loop && voice.startTime < 0.05; // loop nativo quando começa do início
-    el.src = url;
-    el.load();
+  let buf = readyBuffer(key);
+  if (!buf) {
+    audio.diag.waited++;
+    render();
+    const msg = speed !== 1 ? `A preparar “${pad.name}” a ${Math.round(speed * 100)}%…` : `A preparar “${pad.name}”…`;
+    const tm = setTimeout(() => { if (stillCurrent()) toast(msg, 30000); }, 250);
     try {
-      if (el.readyState < 1) await waitFor(el, 'loadedmetadata', 4000);
-    } catch {
-      await el.play();
-      if (el.readyState < 1) await waitFor(el, 'loadedmetadata', 4000);
-    }
-    if (!stillCurrent()) return;
-
-    // A duração real é a do leitor (a calculada na importação pode diferir umas décimas,
-    // sobretudo em MP3). Atualiza-se já e sempre que o leitor a corrigir.
-    const syncDuration = () => {
-      if (isFinite(el.duration) && el.duration > 0 && Math.abs((pad.duration || 0) - el.duration) > 0.02) {
-        pad.duration = el.duration;
-        save();
+      buf = await prepareBuffer(pad.fileId, speed, true);
+    } catch (e) {
+      clearTimeout(tm);
+      if (stillCurrent()) {
+        hardStop(voice);
+        toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
       }
-    };
-    syncDuration();
-    el.ondurationchange = () => { if (stillCurrent()) syncDuration(); };
-    if (voice.seekTo > 0 && voice.seekTo < (el.duration || Infinity)) {
-      el.currentTime = voice.seekTo;
-      if (opts.from != null) await waitFor(el, 'seeked', 3000).catch(() => {});
+      return;
     }
-
-    applySpeed(voice, pad);
-    applyPitch(voice, pad);
-    voice.started = true;
-    el.onended = () => onEnded(voice);
-    el.onerror = () => { if (stillCurrent()) { hardStop(voice); toast(`Erro ao tocar “${pad.name}”`); } };
-    // Pausa que não veio da app (o iPad pode pausar o som: chamada, Siri, auscultadores
-    // desligados, outra app com som…). Marca-se como "Pausa" para o ▶ ou um toque retomarem.
-    el.onpause = () => {
-      if (!stillCurrent() || voice.paused || voice.stopping) return;
-      if (el.ended || (el.duration && el.currentTime >= el.duration - 0.3)) return; // fim normal
-      voice.paused = true;
-      voice.pausedAt = el.currentTime || 0;
-      render();
-      toast('A música foi interrompida pelo sistema. Toca em ▶ para continuar.', 6000);
-    };
-    await el.play();
+    clearTimeout(tm);
     if (!stillCurrent()) return;
-    applySpeed(voice, pad); // alguns browsers repõem a velocidade ao arrancar
+    hideToast();
+  }
 
+  voice.buffer = buf;
+  voice.preparing = false;
+  audio.diag.plays++;
+  const origDur = buf.duration * speed;
+  if (speed === 1 && Math.abs((pad.duration || 0) - origDur) > 0.02) { pad.duration = origDur; save(); }
+  voice.startTime = Math.min(voice.startTime, Math.max(0, origDur - 0.1));
+  if (voice.seekTo >= origDur - 0.05) voice.seekTo = voice.loop ? voice.startTime : Math.max(0, origDur - 0.05);
+  try {
+    if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
+    applyPitch(voice, pad);
     const g = slot.gain.gain;
+    setGain(g, 0);
+    startSource(voice, voice.seekTo);
+    voice.started = true;
     if (opts.quickIn) {
-      // Retomar: deixar o leitor estabilizar e entrar suavemente (sem se ouvir o arranque).
-      setGain(g, 0);
-      await sleepMs(70);
-      if (!stillCurrent()) return;
-      try {
-        const t = audio.ctx.currentTime;
-        g.cancelScheduledValues(0);
-        g.setValueAtTime(0, t);
-        g.linearRampToValueAtTime(pad.volume, t + 0.08);
-      } catch { setGain(g, pad.volume); }
+      quickRamp(g, pad.volume, 0.08);
     } else if (pad.fadeIn > 0) {
-      setGain(g, 0);
       ramp(g, pad.volume, pad.fadeIn);
       voice.fadeUntil = audio.ctx.currentTime + pad.fadeIn;
     } else {
       setGain(g, pad.volume);
     }
-    render();
   } catch (e) {
     if (stillCurrent()) hardStop(voice);
     toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
   }
+  render();
 }
+
+/** Arranca a música em memória na posição `from` (em segundos da música original). */
+function startSource(v, from) {
+  stopSource(v);
+  const ctx = audio.ctx;
+  const dur = v.buffer.duration;
+  const src = ctx.createBufferSource();
+  src.buffer = v.buffer;
+  if (v.loop) {
+    src.loop = true;
+    src.loopStart = v.startTime / v.rate;
+    src.loopEnd = dur;
+  }
+  src.connect(v.slot.input);
+  src.onended = () => {
+    if (v.src !== src) return;
+    v.off0 = dur;
+    v.src = null;
+    onEnded(v);
+  };
+  const at = clamp(from / v.rate, 0, Math.max(0, dur - 0.01));
+  src.start(0, at);
+  v.src = src;
+  v.t0 = ctx.currentTime;
+  v.off0 = at;
+}
+
+function stopSource(v) {
+  const src = v.src;
+  if (!src) return;
+  v.off0 = bufPos(v);
+  v.src = null;
+  src.onended = null;
+  try { src.stop(); } catch {}
+  try { src.disconnect(); } catch {}
+}
+
+/** Posição na versão em memória (com loop, dá a volta ao ponto de início). */
+function bufPos(v) {
+  if (!v.buffer) return (v.seekTo || 0) / v.rate;
+  const dur = v.buffer.duration;
+  if (!v.src || !audio.ctx) return Math.min(v.off0 || 0, dur);
+  let p = v.off0 + Math.max(0, audio.ctx.currentTime - v.t0);
+  const ls = v.startTime / v.rate;
+  if (v.loop && p >= dur) p = ls + ((p - ls) % Math.max(0.05, dur - ls));
+  return Math.min(p, dur);
+}
+
+/** Mudar a posição (barra de tempo), em segundos da música original. */
+function seekVoice(v, target) {
+  if (v.paused || v.preparing) { v.pausedAt = target; v.seekTo = target; return; }
+  const pad = padById(v.padId);
+  const g = v.slot.gain.gain;
+  if (v.stopping || audio.ctx.currentTime < v.fadeUntil) { startSource(v, target); return; }
+  // Baixa o volume 25 ms, salta, e volta a subir em 60 ms (sem estalido).
+  quickRamp(g, 0, 0.025);
+  stopSource(v);
+  v.off0 = target / v.rate; // a posição mostrada salta já
+  setTimeout(() => {
+    if (audio.voices.get(v.padId) !== v || v.paused) return;
+    startSource(v, target);
+    if (!v.stopping) quickRamp(g, pad ? pad.volume : 1, 0.06);
+  }, 30);
+}
+
+/** Sem som a sair? (a preparar, em pausa ou já no fim) */
+const engineIdle = (v) => !v.src;
+
+/** Velocidade a que o pad está a tocar. */
+const voiceRate = (v) => (v && v.rate) || 1;
 
 function onEnded(voice) {
   if (audio.voices.get(voice.padId) !== voice || voice.stopping) return;
-  if (voice.loop) {
-    voice.slot.el.currentTime = voice.startTime;
-    voice.slot.el.play().catch(() => hardStop(voice));
-    return;
-  }
+  if (voice.loop) { startSource(voice, voice.startTime); return; }
   hardStop(voice, { drain: true }); // deixar sair o fim da música antes de cortar o volume
   padFinished(voice.padId);
 }
@@ -969,14 +1014,13 @@ function stopPad(padId, fade, escalate = true) {
   if (v.stopping) { if (escalate) endByFade(v); return; }
   if (v.paused && fade > 0.01) {
     // Em pausa: retoma no ponto onde parou e faz o fade-out a partir daí.
-    // (espera que o volume volte ao normal — ~80 ms — para o fade começar do volume certo)
     resumeVoice(v).then(() => sleepMs(100)).then(() => {
       const nv = audio.voices.get(padId);
       if (nv && !nv.paused && !nv.stopping) stopPad(padId, fade, false);
     });
     return;
   }
-  if (!audio.ctx || fade <= 0.01 || v.slot.el.paused) { endByFade(v); return; }
+  if (!audio.ctx || fade <= 0.01 || engineIdle(v)) { endByFade(v); return; }
   v.stopping = true;
   ramp(v.slot.gain.gain, 0, fade);
   v.stopTimer = setTimeout(() => endByFade(v), fade * 1000 + 150);
@@ -990,9 +1034,8 @@ function endByFade(v) {
 }
 
 /**
- * Tempo que o som ainda demora a sair depois de o leitor o entregar (a "fila" do motor
- * de som). No fim natural de uma música, só se corta o volume depois disto — senão
- * perdia-se o último bocado da música.
+ * Tempo que o som ainda demora a sair depois de entregue (a "fila" do motor de som).
+ * No fim natural de uma música, só se corta o volume depois disto.
  */
 function drainMs() {
   const c = audio.ctx;
@@ -1004,22 +1047,15 @@ function hardStop(v, opts = {}) {
   clearTimeout(v.stopTimer);
   clearTimeout(v.pauseTimer);
   if (audio.voices.get(v.padId) === v) audio.voices.delete(v.padId);
-  const { el, gain } = v.slot;
-  el.onended = null;
-  el.onerror = null;
-  el.onpause = null;
-  el.ondurationchange = null;
+  const { gain } = v.slot;
+  stopSource(v);
   const release = () => {
-    el.pause();
-    if (audio.ctx) setGain(gain.gain, 0);
+    // Se a saída já foi entregue a outra música entretanto, não se lhe toca.
+    if ((v.slot.voice === v || !v.slot.voice) && audio.ctx) setGain(gain.gain, 0);
     if (v.slot.voice === v) v.slot.voice = null;
   };
-  if (opts.drain && audio.ctx) {
-    // Fim natural: o leitor fica reservado mais um instante para o fim da música sair inteiro.
-    setTimeout(release, drainMs());
-  } else {
-    release();
-  }
+  if (opts.drain && audio.ctx) setTimeout(release, drainMs()); // o fim da música sai inteiro
+  else release();
   if (v.started && !state.played.includes(v.padId)) { state.played.push(v.padId); save(); }
   if (v.fileId) releaseFile(v.fileId); // música substituída enquanto tocava? apaga-a agora
   render();
@@ -1041,53 +1077,41 @@ function togglePad(pad, immediate = false) {
   else { cancelAuto(); ui.current = null; playPad(pad); }
 }
 
-/** Duração real da música a tocar (a do leitor; se ainda não houver, a guardada). */
+/** Duração da música (tempo da música original). */
 function realDuration(v, pad) {
-  const d = v && v.slot.el.duration;
-  return (isFinite(d) && d > 0) ? d : ((pad && pad.duration) || 0);
+  if (v && v.buffer) return v.buffer.duration * v.rate;
+  return (pad && pad.duration) || 0;
 }
 
-/** Posição atual do pad (em pausa: a posição exata onde parou). */
-const voicePos = (v) => (v.paused && v.pausedAt != null ? v.pausedAt : (v.slot.el.currentTime || 0));
+/** Posição atual do pad, em segundos da música original (em pausa: onde parou). */
+const voicePos = (v) => (v.paused && v.pausedAt != null ? v.pausedAt : bufPos(v) * v.rate);
 
 /**
- * Pausa: baixa o volume em 40 ms (sem estalido), pára o leitor e guarda a posição exata.
- * Só pausa — se já está em pausa, ou em fade-out, não faz nada.
+ * Pausa: baixa o volume em 40 ms (sem estalido), pára e guarda a posição exata.
+ * Só pausa — se já está em pausa, em fade-out ou a preparar, não faz nada.
  */
 function pauseVoice(v) {
-  if (!v || v.paused || v.stopping || v.resuming) return;
-  const el = v.slot.el;
-  v.paused = true;          // antes de pausar: assim não conta como pausa do sistema
-  v.pausedAt = el.currentTime || 0;
-  const g = v.slot.gain.gain;
-  try {
-    const t = audio.ctx.currentTime;
-    g.cancelScheduledValues(0);
-    g.setValueAtTime(g.value, t);
-    g.linearRampToValueAtTime(0, t + 0.04);
-  } catch { setGain(g, 0); }
+  if (!v || v.paused || v.stopping || v.resuming || v.preparing) return;
+  v.paused = true;
+  v.pausedAt = voicePos(v);
+  quickRamp(v.slot.gain.gain, 0, 0.04);
   clearTimeout(v.pauseTimer);
   v.pauseTimer = setTimeout(() => {
     if (!v.paused || audio.voices.get(v.padId) !== v) return;
-    el.pause();
-    v.pausedAt = el.currentTime || v.pausedAt; // posição exata onde o som parou
+    v.pausedAt = bufPos(v) * v.rate; // posição exata onde o som parou
+    stopSource(v);
   }, 50);
   render();
 }
 
-/**
- * Retomar depois de uma pausa. No Safari (iPad), voltar a pôr a tocar um leitor pausado
- * faz o som engasgar e "correr atrás do tempo perdido". Por isso NÃO se reaproveita o
- * leitor pausado: a música arranca de novo num leitor limpo, na posição exata onde parou,
- * com uma entrada suave de 80 ms. Devolve uma promessa (resolve quando está a tocar).
- */
+/** Retomar depois de uma pausa: arranca de novo na posição exata, com entrada suave de 80 ms. */
 async function resumeVoice(v) {
   if (!v || !v.paused || v.resuming) return;
   v.resuming = true;
   clearTimeout(v.pauseTimer);
   const pad = padById(v.padId);
   if (!pad) { hardStop(v); return; }
-  const from = v.pausedAt != null ? v.pausedAt : (v.slot.el.currentTime || 0);
+  const from = v.pausedAt != null ? v.pausedAt : voicePos(v);
   await playPad(pad, v.sid, { from, quickIn: true, avoidSlot: v.slot });
 }
 
@@ -1104,11 +1128,10 @@ function transportPlay() {
   go(ui.view);
 }
 
-/** Garante que a música atual está mesmo a soar (motor de áudio ativo e elemento a tocar). */
-function kickVoice(v) {
+/** Garante que o motor de som está a correr. */
+function kickVoice() {
   unlockAudio();
   if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
-  if (!v.stopping && v.slot.el.paused) v.slot.el.play().catch(() => {});
 }
 
 /** ⏸: só pausa. Se já está em pausa, não faz nada (para retomar: ▶ ou tocar no pad). */
@@ -1312,6 +1335,9 @@ function changePadSize(delta) {
 }
 
 function render() {
+  schedulePreload();
+  const ed = $('#editor');
+  if (ed && ed.open && ed._syncLock) ed._syncLock();
   if (ui.dragging) return; // não reconstruir a página a meio de um arrasto
   if (!setlistById(ui.view)) ui.view = state.setlists[0]?.id;
   try { localStorage.setItem('palco-view', ui.view); } catch {}
@@ -1391,7 +1417,7 @@ function tileHTML(item, index, s) {
   const echo = !!voice && !isPrimary;
   const played = !voice && state.played.includes(p.id);
   const isNext = index === nextIndex(s.id);
-  const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '',
+  const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '',
     echo ? 'echo' : '', played ? 'played' : '', isNext ? 'next' : ''].join(' ');
   const speed = Number(p.speed) || 1, pitch = Number(p.pitch) || 0;
   const rate = speed;
@@ -1413,6 +1439,7 @@ function tileHTML(item, index, s) {
           ${ui.countdownEnd && ui.countdownItemId === item.id ? '<span id="countdown" class="countdown-tag"></span>' : ''}
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
+          ${v?.preparing ? '<span class="pause-tag">A preparar…</span>' : ''}
           ${played ? '<span class="played-tag">Played</span>' : ''}
           <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
         </div>
@@ -1468,13 +1495,12 @@ function updateTimeline() {
   }
   tl.disabled = false;
   if (ui.scrubbing) return;
-  const el = v.slot.el;
   const dur = realDuration(v, pad);
   const pos = voicePos(v);
   const frac = dur ? clamp(pos / dur, 0, 1) : 0;
   tl.value = Math.round(frac * 1000);
   $('#tl-elapsed').textContent = fmt(pos);
-  $('#tl-remaining').textContent = '-' + fmt((dur - pos) / (el.playbackRate || 1));
+  $('#tl-remaining').textContent = '-' + fmt((dur - pos) / voiceRate(v));
   placeElapsed(frac);
 }
 
@@ -1487,7 +1513,7 @@ function scrubPreview() {
   const dur = realDuration(v, pad);
   const frac = Number(tl.value) / 1000;
   $('#tl-elapsed').textContent = fmt(frac * dur);
-  $('#tl-remaining').textContent = '-' + fmt((dur - frac * dur) / (v.slot.el.playbackRate || 1));
+  $('#tl-remaining').textContent = '-' + fmt((dur - frac * dur) / voiceRate(v));
   placeElapsed(frac);
 }
 
@@ -1498,8 +1524,7 @@ function scrubCommit() {
   if (!pad) return;
   const dur = realDuration(v, pad);
   const target = clamp((Number($('#tl').value) / 1000) * dur, 0, Math.max(0, dur - 0.05));
-  v.slot.el.currentTime = target;
-  if (v.paused) v.pausedAt = target; // em pausa: retoma a partir daqui
+  seekVoice(v, target); // em pausa: retoma a partir daqui
   updateTimeline();
 }
 
@@ -1516,10 +1541,9 @@ function tick() {
   for (const [padId, v] of audio.voices) {
     const pad = padById(padId);
     if (!pad) continue;
-    const el = v.slot.el;
     const pos = voicePos(v);
     const dur = realDuration(v, pad);
-    const timeText = '-' + fmt(Math.max(0, dur - pos) / (el.playbackRate || 1));
+    const timeText = '-' + fmt(Math.max(0, dur - pos) / voiceRate(v));
     const width = (dur ? clamp(pos / dur, 0, 1) * 100 : 0) + '%';
     document.querySelectorAll(`[data-time="${padId}"]`).forEach((e) => { e.textContent = timeText; });
     document.querySelectorAll(`[data-fill="${padId}"]`).forEach((e) => { e.style.width = width; });
@@ -1799,7 +1823,7 @@ function openEditor(padId, ctx) {
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
         <div class="field fx-row">
-          <span class="inline grow"><span class="lbl">Velocidade</span>
+          <span class="inline grow spd-group"><span class="lbl">Velocidade</span>
             <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
           <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus.startsWith('indisponível') ? ' ⚠︎' : ''}</span>
             <button type="button" class="step" data-ed="pit-" title="−½ tom">−</button>${range('pitch', -12, 12, 1, pad.pitch || 0)}<button type="button" class="step" data-ed="pit+" title="+½ tom">+</button></span>
@@ -1845,17 +1869,32 @@ function openEditor(padId, ctx) {
     d.querySelector('[data-out="fadeOut"]').textContent = Number(pad.fadeOut).toFixed(1) + ' s';
     d.querySelector('[data-out="autoGap"]').textContent = (pad.autoGap || 0) + ' s';
     d.querySelector('[name="autoGap"]').disabled = !pad.autoPlay;
+    syncLock();
   };
-  outputs();
-
   const live = () => audio.voices.get(pad.id);
+  // A velocidade só muda com este pad parado (a versão em memória é calculada antes de tocar).
+  const syncLock = () => {
+    const locked = !!live();
+    const grp = d.querySelector('.spd-group');
+    if (!grp) return;
+    grp.classList.toggle('locked', locked);
+    grp.title = locked ? 'Para mudar a velocidade, pára primeiro este pad' : '';
+    grp.querySelectorAll('input, button').forEach((x) => { x.disabled = locked; });
+    const rb = d.querySelector('[data-ed="resetfx"]');
+    if (rb) rb.title = locked ? 'Repor tom 0 (a velocidade só muda com o pad parado)' : 'Repor velocidade 100% e tom 0';
+  };
+  d._syncLock = syncLock;
+  outputs();
   const onField = (e) => {
     const t = e.target;
     if (!t.name) return;
     switch (t.name) {
       case 'name': pad.name = t.value; break;
       case 'volume': pad.volume = Number(t.value) / 100; updateLiveVolume(pad); break;
-      case 'speed': pad.speed = Number(t.value) / 100; applySpeedLive(live(), pad, e.type === 'change'); break;
+      case 'speed':
+        if (live()) { t.value = Math.round((pad.speed || 1) * 100); return; }
+        pad.speed = Number(t.value) / 100;
+        break;
       case 'pitch': pad.pitch = Number(t.value); applyPitch(live(), pad); break;
       case 'startTime': pad.startTime = Number(t.value); break;
       case 'loop': pad.loop = t.checked; break;
@@ -1889,9 +1928,9 @@ function openEditor(padId, ctx) {
     const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
     const stepFx = (kind, delta) => {
       if (kind === 'speed') {
+        if (live()) { toast('Para mudar a velocidade, pára primeiro este pad.'); return; }
         pad.speed = clamp(Math.round((pad.speed || 1) * 100) + delta, 50, 150) / 100;
         form.elements.speed.value = Math.round(pad.speed * 100);
-        applySpeedLive(live(), pad);
       } else {
         pad.pitch = clamp((Number(pad.pitch) || 0) + delta, -12, 12);
         form.elements.pitch.value = pad.pitch;
@@ -1905,15 +1944,16 @@ function openEditor(padId, ctx) {
       case 'pit-': stepFx('pitch', -1); break;
       case 'pit+': stepFx('pitch', 1); break;
       case 'resetfx':
-        pad.speed = 1; pad.pitch = 0;
-        form.elements.speed.value = 100; form.elements.pitch.value = 0;
-        applySpeedLive(live(), pad, true); applyPitch(live(), pad);
+        if (!live()) { pad.speed = 1; form.elements.speed.value = 100; }
+        pad.pitch = 0;
+        form.elements.pitch.value = 0;
+        applyPitch(live(), pad);
         outputs(); save(); render();
         break;
       case 'usepos': {
         const v = live();
         if (!v) { toast('Toca o pad primeiro.'); return; }
-        pad.startTime = Math.round(v.slot.el.currentTime * 10) / 10;
+        pad.startTime = Math.round(voicePos(v) * 10) / 10;
         form.elements.startTime.value = pad.startTime;
         outputs(); save(); render();
         break;
@@ -1955,7 +1995,8 @@ async function openMenu() {
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
   const dg = audio.diag;
-  let info = `Diagnóstico de áudio (desde que a app abriu): esperas ${dg.waiting} · bloqueios ${dg.stalled} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0}\n`;
+  const ready = [...bufCache.values()].filter((e) => e.buf).length;
+  let info = `Diagnóstico de áudio (desde que a app abriu): músicas tocadas ${dg.plays} · tiveram de esperar pela preparação ${dg.waited} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0} · prontas em memória agora ${ready}\n`;
   info += `Palco v${APP_LABEL} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
   try {
     const est = await navigator.storage?.estimate?.();
@@ -2205,35 +2246,7 @@ async function checkForUpdate(manual) {
   }
 }
 
-/**
- * Altura da app. No iPhone, a altura do ecrã visível (dvh) oscila durante alguns segundos
- * depois de rodar, entre o valor certo e um valor ~68 pt mais curto — a barra de baixo
- * tremia. A app mede essa altura durante 2,5 s depois de cada rotação e fica com o MAIOR
- * valor visto: a altura só cresce até ao valor certo (uma vez) e nunca fica a saltar.
- */
-function setupAppHeight() {
-  const probe = document.createElement('div');
-  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100vh;height:100dvh;visibility:hidden;pointer-events:none';
-  document.body.appendChild(probe);
-  let maxH = 0, lastW = window.innerWidth, until = 0, running = false;
-  const apply = (h) => document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
-  const sample = () => {
-    const h = probe.getBoundingClientRect().height || window.innerHeight;
-    if (h > maxH + 0.5) { maxH = h; apply(h); }
-    if (performance.now() < until) requestAnimationFrame(sample); else running = false;
-  };
-  const start = () => {
-    if (window.innerWidth !== lastW) { lastW = window.innerWidth; maxH = 0; } // nova orientação
-    until = performance.now() + 2500;
-    if (!running) { running = true; requestAnimationFrame(sample); }
-  };
-  start();
-  window.addEventListener('resize', start);
-  window.addEventListener('orientationchange', start);
-}
-
 async function init() {
-  setupAppHeight();
   if (window.navigator.standalone) document.documentElement.classList.add('ios-standalone');
   try {
     db = await openDB();

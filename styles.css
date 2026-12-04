@@ -31,13 +31,9 @@ body {
   flex-direction: column;
   /* A app ocupa exatamente o ecrã visível, presa aos 4 cantos (sem usar "100dvh"):
      no iPhone, a altura dinâmica do ecrã oscila durante a rotação e fazia a barra
-     de baixo tremer. A app mede a altura certa e fixa-a (ver setupAppHeight). */
+     de baixo tremer. Assim a barra fica sempre colada ao fundo. */
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 100vh;
-  height: var(--app-h, 100dvh); /* altura medida pela app (ver setupAppHeight em app.js) */
+  inset: 0;
   overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
@@ -831,3 +827,7 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 @media (max-width: 600px) {
   .transport .timeline { flex-basis: 100%; }
 }
+.spd-group.locked { opacity: .4; }
+.spd-group.locked input, .spd-group.locked .step { cursor: not-allowed; }
+.pad.preparing .pad-time { animation: prep-blink 1s ease-in-out infinite; }
+@keyframes prep-blink { 50% { opacity: .35; } }

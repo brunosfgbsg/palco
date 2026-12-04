@@ -1,7 +1,7 @@
 # Palco — pads de áudio em setlists, para Mac e iPad (web app) — versões v0.xx até à v1.0 (teste ao vivo)
 
 Cada setlist é uma grelha de pads que tocam músicas, com fade-in/out, loop, ponto de início,
-velocidade em tempo real e auto-play. Funciona offline depois de instalada.
+velocidade e tom e auto-play. Funciona offline depois de instalada.
 
 ## Ficheiros
 | Ficheiro | Papel |
@@ -10,6 +10,7 @@ velocidade em tempo real e auto-play. Funciona offline depois de instalada.
 | `styles.css` | Aspeto (tema escuro, pensado para palco) |
 | `app.js` | Toda a lógica: áudio, pads, setlists, armazenamento |
 | `pitch-worklet.js` | Processador de áudio que muda o tom |
+| `stretch-worker.js` | Calcula a velocidade (sem mudar o tom) antes de tocar |
 | `sw.js` | Service worker — guarda a app para funcionar sem internet |
 | `manifest.webmanifest` + `icons/` | Nome e ícone quando instalada |
 
@@ -54,7 +55,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Toque longo** num pad (ou clique direito no Mac): editor, num só ecrã (sem scroll).
   - Nome, cor (uma linha), volume.
   - **Velocidade** (50–150 %, mantém o tom) e **Tom** (−12 a +12 meios-tons, mantém a velocidade) — na mesma linha,
-    mudam logo, mesmo a tocar; botões − / + (velocidade ±2 %, tom ±½ tom); ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
+    o tom muda logo, mesmo a tocar; a velocidade só com o pad parado; botões − / + (velocidade ±2 %, tom ±½ tom); ↺ repõe os dois. Se o Tom mostrar ⚠︎, o browser não o suporta (detalhe em ⋯).
   - **Arrancar sozinho** + intervalo (na mesma linha).
   - Ponto de início (“Usar posição atual” enquanto toca, “0:00”), repetir (loop), fade-in, fade-out (padrão 5 s).
   - Substituir música (indisponível enquanto o pad toca) · Mover para setlist (a lista inclui sempre “＋ Nova setlist”: com música a tocar é criada com nome automático; sem música, a app pergunta o nome). Ao mover o pad que está a tocar, a setlist de destino passa a ser a ativa e a luz do separador acompanha-o; mover outro pad não muda a setlist ativa · **Copiar para setlist** (o *mesmo* pad noutra setlist; alterações valem em todas).
@@ -74,14 +75,18 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Substituir música** mantém definições e setlists; se o pad estiver a tocar, a nova entra no próximo arranque.
 
 ## Notas
+- **Motor em memória** (v0.45): todas as músicas tocam a partir da memória — antes de tocar, a música é
+  descodificada inteira e o som deixa de depender de leituras do ficheiro a meio (a causa dos engasgos). O Palco
+  prepara sempre o próximo pad da setlist e o seguinte; ficam em memória só 3 músicas (~10 MB por minuto de música).
+  Um pad que ainda não estava preparado (p. ex. o primeiro toque depois de abrir a app, ou fora da ordem da setlist)
+  mostra **A preparar…** durante um instante e arranca logo a seguir.
+- **Velocidade** (v0.45): a versão em memória já vem com a velocidade aplicada (calculada antes, com qualidade, sem
+  mudar o tom). Por isso a velocidade de um pad **só se muda com esse pad parado** — pode ser enquanto outro toca.
+  Depois de mudar, a preparação demora uns segundos; se o pad for o próximo da setlist, fica pronta sozinha.
 - **Voltar à app** (v0.36): no iPad, ir para outra app pode deixar o motor de som “mudo”. Ao voltar, o Palco
   reconstrói o motor de som no primeiro toque em que nada está a tocar (se algo continuou a tocar, não mexe).
 - **Estabilidade do som** (v0.31): o som vai direto do ficheiro para a saída; o processador de tom só entra quando o
-  tom do pad é diferente de 0. O motor de áudio usa buffers maiores (modo “reprodução”) e o ecrã só atualiza tempos
-  e barras 4×/s. Em ⋯ aparece um diagnóstico com as falhas detetadas desde que a app abriu.
-- **Velocidade no iPad**: mudar a velocidade *com a música a tocar* provoca pequenas falhas no Safari (limitação do
-  browser). Com a velocidade já definida, a música toca limpa. Conselho: acertar a velocidade no editor antes de tocar
-  o pad.
+  tom do pad é diferente de 0. O ecrã só atualiza tempos e barras 4×/s. Em ⋯ aparece um diagnóstico com as falhas detetadas desde que a app abriu.
 - No iPad: as músicas ficam dentro da app instalada (não no Safari normal); a app mantém o ecrã ligado;
   se mudares de app ou bloqueares o iPad, o som pára. Se não houver som, verifica o modo silencioso.
 - **App Música**: uma web app não tem acesso à biblioteca da app Música. Músicas compradas no iTunes (sem DRM)
