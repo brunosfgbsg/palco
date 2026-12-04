@@ -29,8 +29,11 @@ html, body {
 body {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;      /* a barra de controlos fica sempre visível; só o conteúdo faz scroll */
+  /* A app ocupa exatamente o ecrã visível, presa aos 4 cantos (sem usar "100dvh"):
+     no iPhone, a altura dinâmica do ecrã oscila durante a rotação e fazia a barra
+     de baixo tremer. Assim a barra fica sempre colada ao fundo. */
+  position: fixed;
+  inset: 0;
   overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
@@ -818,3 +821,9 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 /* Destaque breve ao chegar ao pad que está a tocar */
 .pad.flash { animation: flash .3s ease-in-out 3; }
 @keyframes flash { 50% { filter: brightness(1.6); } }
+
+/* Barra de baixo em ecrãs estreitos: a timeline vai sempre para a 2.ª linha (decisão fixa,
+   não depende de medições durante a rotação). */
+@media (max-width: 600px) {
+  .transport .timeline { flex-basis: 100%; }
+}
