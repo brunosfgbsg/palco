@@ -833,3 +833,7 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 @keyframes prep-blink { 50% { opacity: .35; } }
 /* A preparar a música (instantes): vermelho suave — o toque foi reconhecido */
 .pad.playing.preparing { background: #c8281c; --ring: #ffd0cc; --fill: linear-gradient(160deg, #ff6b5e, #c8281c); box-shadow: 0 0 22px rgba(255,69,58,.45); }
+/* Escolha de ficheiros: escondida à vista mas "presente" — o iPad abre-a com fiabilidade
+   a partir do botão + (que é uma etiqueta ligada a ela), logo ao primeiro toque. */
+.file-hidden { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.pad-add { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }

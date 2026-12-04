@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 47;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.46';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 48;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.47';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1457,9 +1457,9 @@ function renderSetlist(s) {
   $('#main').innerHTML = `
     <div class="grid">
       ${s.items.map((item, i) => tileHTML(item, i, s)).join('')}
-      <button class="pad-add" data-act="add-music" title="Importar música(s) para esta setlist" aria-label="Importar música">
+      <label class="pad-add" for="file-input" role="button" title="Importar música(s) para esta setlist" aria-label="Importar música">
         <svg viewBox="0 0 24 24"><path d="M10.5 3h3v7.5H21v3h-7.5V21h-3v-7.5H3v-3h7.5z"/></svg>
-      </button>
+      </label>
     </div>
     ${s.items.length ? '' : `<p class="empty-hint">Setlist vazia. Toca no <strong>+</strong> para escolher músicas da app Ficheiros — cada música passa a ser um pad. No Mac também podes arrastar ficheiros de áudio para aqui.</p>`}
     <div class="sl-foot">
@@ -2111,7 +2111,6 @@ function wire() {
       return;
     }
     switch (b.dataset.act) {
-      case 'add-music': $('#file-input').click(); break;
       case 'clear-setlist': clearSetlist(ui.view); break;
       case 'rename-setlist': {
         const s = currentSetlist();

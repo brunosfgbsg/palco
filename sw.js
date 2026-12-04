@@ -5,8 +5,8 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumentar o número aqui E em APP_VERSION (app.js).
 
-// LABEL: 0.46
-const CACHE = 'palco-v47';
+// LABEL: 0.47
+const CACHE = 'palco-v48';
 const ASSETS = [
   './',
   './index.html',
