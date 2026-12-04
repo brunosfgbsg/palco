@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 48;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.47';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 49;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.48';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -24,6 +24,7 @@ const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
 const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
 const DEFAULT_GAP = 1;        // intervalo padrão do auto-play (segundos)
 const LONG_PRESS_MS = 500;
+const DOUBLE_TAP_MS = 700;    // 2.º toque no mesmo pad (ou no ◣) dentro deste tempo é ignorado
 
 // ---------- Estado ----------
 
@@ -2058,7 +2059,13 @@ function wire() {
   $('#t-play').addEventListener('click', transportPlay);
   $('#t-pause').addEventListener('click', transportPause);
   $('#t-stop').addEventListener('click', stopAllNow);
-  $('#t-fade').addEventListener('click', fadeOutCurrent);
+  $('#t-fade').addEventListener('click', () => {
+    // ◣ duas vezes muito depressa cortaria a música: o 2.º toque só conta depois de 0,7 s.
+    const now = performance.now();
+    if (now - (ui.lastFadeTap || 0) < DOUBLE_TAP_MS) return;
+    ui.lastFadeTap = now;
+    fadeOutCurrent();
+  });
   const tl = $('#tl');
   tl.addEventListener('input', scrubPreview);
   tl.addEventListener('change', scrubCommit);
@@ -2083,6 +2090,10 @@ function wire() {
     (el, e) => {
       const pad = padById(el.dataset.pad);
       if (!pad) return;
+      // Duplo toque sem querer (p. ex. vibração do palco): conta só o primeiro.
+      const now = performance.now();
+      if (ui.lastTap && ui.lastTap.padId === pad.id && now - ui.lastTap.at < DOUBLE_TAP_MS) return;
+      ui.lastTap = { padId: pad.id, at: now };
       const v = audio.voices.get(pad.id);
       if (v && el.classList.contains('echo')) { goToPlaying(); return; } // "eco": ir ter com o pad que toca
       if (v && v.paused) resumeVoice(v);
