@@ -837,3 +837,5 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
    a partir do botão + (que é uma etiqueta ligada a ela), logo ao primeiro toque. */
 .file-hidden { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .pad-add { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* Modo Público (volume baixo para o público cantar): verde esbatido — continua a tocar */
+.pad.playing.crowd { background: #1d4a2e; --ring: #8fd9a8; --fill: linear-gradient(160deg, #2f7048, #1b4229); box-shadow: 0 0 14px rgba(48,209,88,.22); }

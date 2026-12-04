@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 50;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '0.49';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
+const APP_VERSION = 51;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '0.50';      // versão visível (v0.xx até à v1.0, a versão para testar ao vivo)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -24,7 +24,9 @@ const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
 const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
 const DEFAULT_GAP = 1;        // intervalo padrão do auto-play (segundos)
 const LONG_PRESS_MS = 500;
-const DOUBLE_TAP_MS = 700;    // 2.º toque no mesmo pad (ou no ◣) dentro deste tempo é ignorado
+const DOUBLE_TAP_MS = 700;
+const CROWD_DEFAULT = 0.25;   // modo Público: volume (fração do volume do pad), por omissão 25%
+const CROWD_RAMP = 0.5;       // transição normal ↔ Público, em segundos    // 2.º toque no mesmo pad (ou no ◣) dentro deste tempo é ignorado
 
 // ---------- Estado ----------
 
@@ -197,7 +199,7 @@ function makePad(name, fileId, duration, sourceName = '', fileSize = 0) {
     id: uid(), name, fileId, duration, sourceName, fileSize,
     color: DEFAULT_COLOR,
     volume: 1, startTime: 0, loop: false, fadeIn: 0, fadeOut: DEFAULT_FADE,
-    speed: 1, pitch: 0, autoPlay: false, autoGap: DEFAULT_GAP,
+    speed: 1, pitch: 0, autoPlay: false, autoGap: DEFAULT_GAP, crowdVolume: CROWD_DEFAULT,
   };
 }
 
@@ -872,6 +874,7 @@ async function playPad(pad, sid = null, opts = {}) {
     fadeUntil: 0,
     startedAt: performance.now(),
     sid,                       // setlist de onde foi tocado (destaque no separador)
+    crowd: !!opts.crowd,       // modo Público (mantém-se ao retomar depois de uma pausa)
   };
   slot.voice = voice;
   audio.voices.set(pad.id, voice);
@@ -913,12 +916,12 @@ async function playPad(pad, sid = null, opts = {}) {
     startSource(voice, voice.seekTo);
     voice.started = true;
     if (opts.quickIn) {
-      quickRamp(g, pad.volume, 0.08);
+      quickRamp(g, targetVolume(voice, pad), 0.08);
     } else if (pad.fadeIn > 0) {
-      ramp(g, pad.volume, pad.fadeIn);
+      ramp(g, targetVolume(voice, pad), pad.fadeIn);
       voice.fadeUntil = audio.ctx.currentTime + pad.fadeIn;
     } else {
-      setGain(g, pad.volume);
+      setGain(g, targetVolume(voice, pad));
     }
   } catch (e) {
     if (stillCurrent()) hardStop(voice);
@@ -987,7 +990,7 @@ function seekVoice(v, target) {
   setTimeout(() => {
     if (audio.voices.get(v.padId) !== v || v.paused) return;
     startSource(v, target);
-    if (!v.stopping) quickRamp(g, pad ? pad.volume : 1, 0.06);
+    if (!v.stopping) quickRamp(g, targetVolume(v, pad), 0.06);
   }, 30);
 }
 
@@ -1042,7 +1045,7 @@ function revertFade(v) {
   v.stopTimer = null;
   v.stopping = false;
   const pad = padById(v.padId);
-  const target = v.fadeFrom != null ? v.fadeFrom : (pad ? pad.volume : 1);
+  const target = v.fadeFrom != null ? v.fadeFrom : targetVolume(v, pad);
   // Volume neste instante, calculado pela mesma curva do fade (não depende do browser).
   const t = clamp((audio.ctx.currentTime - v.fadeStart) / (v.fadeDur || 1), 0, 1);
   const now = target * (1 - t) * (1 - t);
@@ -1090,6 +1093,29 @@ function hardStop(v, opts = {}) {
 }
 
 const currentVoice = () => [...audio.voices.values()][0] || null;
+
+/** Volume do modo Público deste pad (fração do volume normal). */
+const crowdLevel = (pad) => clamp(pad && pad.crowdVolume != null ? Number(pad.crowdVolume) : CROWD_DEFAULT, 0, 1);
+
+/** Volume que o pad deve ter agora (normal, ou reduzido no modo Público). */
+const targetVolume = (v, pad) => (pad ? pad.volume : 1) * (v && v.crowd ? crowdLevel(pad) : 1);
+
+/**
+ * Modo Público: um toque no pad a tocar baixa o volume (para o público cantar);
+ * outro toque volta ao volume normal. Transição de meio segundo nos dois sentidos.
+ */
+function toggleCrowd(v) {
+  if (!v || v.stopping || v.preparing || !audio.ctx || audio.voices.get(v.padId) !== v) return;
+  const pad = padById(v.padId);
+  v.crowd = !v.crowd;
+  const g = v.slot.gain.gain;
+  if (!v.paused) {
+    setGain(g, g.value);                // parte do volume deste instante (mesmo a meio de um fade-in)
+    ramp(g, targetVolume(v, pad), CROWD_RAMP);
+    v.fadeUntil = audio.ctx.currentTime + CROWD_RAMP;
+  }
+  render();
+}
 
 /** Duração do fade-out do pad (5 s por omissão se estiver a 0). */
 const fadeTimeOf = (pad) => (pad && pad.fadeOut > 0 ? pad.fadeOut : DEFAULT_FADE);
@@ -1140,7 +1166,7 @@ async function resumeVoice(v) {
   const pad = padById(v.padId);
   if (!pad) { hardStop(v); return; }
   const from = v.pausedAt != null ? v.pausedAt : voicePos(v);
-  await playPad(pad, v.sid, { from, quickIn: true, avoidSlot: v.slot });
+  await playPad(pad, v.sid, { from, quickIn: true, avoidSlot: v.slot, crowd: v.crowd });
 }
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1191,7 +1217,7 @@ function updateLiveVolume(pad) {
   if (!v || v.stopping || !audio.ctx) return;
   if (audio.ctx.currentTime < v.fadeUntil) return;
   const g = v.slot.gain.gain;
-  setGain(g, pad.volume);
+  setGain(g, targetVolume(v, pad));
 }
 
 function setMasterVolume(value) {
@@ -1445,7 +1471,7 @@ function tileHTML(item, index, s) {
   const echo = !!voice && !isPrimary;
   const played = !voice && state.played.includes(p.id);
   const isNext = index === nextIndex(s.id);
-  const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '',
+  const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '', v?.crowd ? 'crowd' : '',
     echo ? 'echo' : '', played ? 'played' : '', isNext ? 'next' : ''].join(' ');
   const speed = Number(p.speed) || 1, pitch = Number(p.pitch) || 0;
   const rate = speed;
@@ -1468,6 +1494,7 @@ function tileHTML(item, index, s) {
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
           ${v?.preparing ? '<span class="pause-tag">A preparar…</span>' : ''}
+          ${v?.crowd && !v.paused ? '<span class="pause-tag">Público</span>' : ''}
           ${played ? '<span class="played-tag">Played</span>' : ''}
           <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
         </div>
@@ -1493,7 +1520,7 @@ function renderSetlist(s) {
     <div class="sl-foot">
       <span class="hint">${ui.reorder
         ? 'Modo edição: toque = editar · manter e arrastar = mudar de lugar'
-        : 'Toque: tocar (o anterior pára) · Toque no que está a tocar: fade-out · Toque longo: editar'}</span>
+        : 'Toque: tocar (o anterior pára) · Toque no que está a tocar: Público (volume baixo) / normal · Fade-out: ◣ · Toque longo: editar'}</span>
       <span class="spacer"></span>
       <button class="btn" data-act="rename-setlist" ${dis}>Renomear setlist</button>
       ${s.items.length ? `<button class="btn danger" data-act="clear-setlist" ${dis}>Limpar pads da setlist</button>` : ''}
@@ -1850,6 +1877,7 @@ function openEditor(padId, ctx) {
           ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
+        <label class="field" title="Volume quando tocas no pad a tocar (para o público cantar), em % do volume do pad"><span>Público</span>${range('crowdVolume', 0, 100, 1, Math.round(crowdLevel(pad) * 100))}</label>
         <div class="field fx-row">
           <span class="inline grow spd-group"><span class="lbl">Velocidade</span>
             <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
@@ -1889,6 +1917,7 @@ function openEditor(padId, ctx) {
   const form = d.querySelector('form');
   const outputs = () => {
     d.querySelector('[data-out="volume"]').textContent = Math.round(pad.volume * 100) + '%';
+    d.querySelector('[data-out="crowdVolume"]').textContent = Math.round(crowdLevel(pad) * 100) + '%';
     d.querySelector('[data-out="speed"]').textContent = Math.round((pad.speed || 1) * 100) + '%';
     const pt = Number(pad.pitch) || 0;
     d.querySelector('[data-out="pitch"]').textContent = pt > 0 ? '+' + pt : String(pt);
@@ -1929,6 +1958,7 @@ function openEditor(padId, ctx) {
       case 'fadeIn': pad.fadeIn = Number(t.value); break;
       case 'autoPlay': pad.autoPlay = t.checked; break;
       case 'autoGap': pad.autoGap = Number(t.value); break;
+      case 'crowdVolume': pad.crowdVolume = Number(t.value) / 100; updateLiveVolume(pad); break;
       case 'fadeOut': pad.fadeOut = Number(t.value); break;
       default: return;
     }
@@ -2112,7 +2142,7 @@ function wire() {
 
   const main = $('#main');
 
-  // Pads: toque = tocar (o anterior pára) / fade-out se já estiver a tocar; toque longo = editar
+  // Pads: toque = tocar (o anterior pára) / modo Público se já estiver a tocar; toque longo = editar
   setupPress(main, '.pad',
     (el, e) => {
       const pad = padById(el.dataset.pad);
@@ -2124,8 +2154,8 @@ function wire() {
       const v = audio.voices.get(pad.id);
       if (v && el.classList.contains('echo')) { goToPlaying(); return; } // "eco": ir ter com o pad que toca
       if (v && v.paused) resumeVoice(v);
-      else if (v && v.stopping) revertFade(v);      // toque durante o fade-out: reverte-o
-      else if (v) stopPad(pad.id, fadeTimeOf(pad));
+      else if (v && v.stopping) revertFade(v);      // toque durante o fade-out (◣): reverte-o
+      else if (v && !v.preparing) toggleCrowd(v);   // modo Público ↔ volume normal (fade-out só no ◣)
       else playItem(ui.view, Number(el.dataset.index));
     },
     (el) => openEditor(el.dataset.pad, { sid: ui.view, itemId: el.dataset.item }));
