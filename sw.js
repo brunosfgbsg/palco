@@ -5,8 +5,8 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumentar o número aqui E em APP_VERSION (app.js).
 
-// LABEL: 1.1.7
-const CACHE = 'palco-v74';
+// LABEL: 1.1.8
+const CACHE = 'palco-v75';
 const ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const ASSETS = [
   './app.js',
   './pitch-worklet.js',
   './stretch-worker.js',
+  './signalsmith-stretch.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

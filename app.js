@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 74;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.7';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 75;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.1.8';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -294,7 +294,9 @@ const bufFailed = new Map(); // chave -> nº de falhas (não insistir em ficheir
 let decodeChain = Promise.resolve();
 
 const speedOf = (pad) => clamp(Math.round((Number(pad.speed) || 1) * 100) / 100, 0.5, 2);
-const bufKey = (fileId, speed) => `${fileId}|${speed.toFixed(2)}`;
+const semisOf = (pad) => clamp(Math.round(Number(pad.pitch) || 0), -12, 12);
+const bufKey = (fileId, speed, semis = 0) => `${fileId}|${speed.toFixed(2)}|${semis}`;
+const needsFx = (speed, semis) => Math.abs(speed - 1) > 0.001 || semis !== 0;
 
 function decodeData(ctx, data) {
   return new Promise((res, rej) => {
@@ -308,17 +310,19 @@ function decodeData(ctx, data) {
 // Worker que muda a velocidade sem mudar o tom (criado só quando é preciso).
 let stretchWorker = null, stretchSeq = 0;
 const stretchJobs = new Map();
-function stretchBuffer(ctx, buf, speed) {
+function stretchBuffer(ctx, buf, speed, semis, onProgress) {
   if (!stretchWorker) {
     stretchWorker = new Worker('stretch-worker.js');
     stretchWorker.onmessage = (e) => {
       const job = stretchJobs.get(e.data.id);
       if (!job) return;
+      if (e.data.progress != null) { if (job.onProgress) job.onProgress(e.data.progress); return; }
       stretchJobs.delete(e.data.id);
-      if (e.data.error) job.rej(new Error(e.data.error)); else job.res(e.data.chans);
+      if (e.data.error) job.rej(new Error(e.data.error));
+      else { audio.stretchEngine = e.data.engine; job.res(e.data.chans); }
     };
     stretchWorker.onerror = (e) => {
-      for (const job of stretchJobs.values()) job.rej(new Error('falha a mudar a velocidade'));
+      for (const job of stretchJobs.values()) job.rej(new Error('falha a calcular velocidade/tom'));
       stretchJobs.clear();
       stretchWorker = null;
       e.preventDefault?.();
@@ -328,8 +332,8 @@ function stretchBuffer(ctx, buf, speed) {
   for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c).slice());
   const id = ++stretchSeq;
   return new Promise((res, rej) => {
-    stretchJobs.set(id, { res, rej });
-    stretchWorker.postMessage({ id, chans, speed }, chans.map((c) => c.buffer));
+    stretchJobs.set(id, { res, rej, onProgress });
+    stretchWorker.postMessage({ id, chans, speed, semitones: semis, sampleRate: buf.sampleRate }, chans.map((c) => c.buffer));
   }).then((out) => {
     const nb = ctx.createBuffer(out.length, out[0].length, buf.sampleRate);
     out.forEach((c, i) => nb.copyToChannel(c, i));
@@ -350,13 +354,13 @@ function readyBuffer(key) {
  * Prepara uma música em memória. Em segundo plano, uma de cada vez; com `urgent`
  * (vai tocar já) começa logo, sem esperar pelas outras.
  */
-function prepareBuffer(fileId, speed, urgent = false) {
-  const key = bufKey(fileId, speed);
+function prepareBuffer(fileId, speed, semis = 0, urgent = false, onProgress = null) {
+  const key = bufKey(fileId, speed, semis);
   if (!audio.ctx || !fileId) return Promise.reject(new Error('motor de som desligado'));
   const have = bufCache.get(key);
-  if (have) return have.p;
+  if (have) { if (onProgress) have.onProgress = onProgress; return have.p; }
   if (!urgent && (bufFailed.get(key) || 0) >= 2) return Promise.reject(new Error('não foi possível ler o áudio'));
-  const entry = { p: null, buf: null };
+  const entry = { p: null, buf: null, onProgress };
   const job = async () => {
     if (bufCache.get(key) !== entry) throw new Error('cancelado');   // já não é preciso
     const ctx = audio.ctx;
@@ -364,7 +368,9 @@ function prepareBuffer(fileId, speed, urgent = false) {
     const rec = await dbGet('blobs', fileId);
     if (!rec) throw new Error('ficheiro de áudio em falta');
     let buf = await decodeData(ctx, rec.data);
-    if (Math.abs(speed - 1) > 0.001) buf = await stretchBuffer(ctx, buf, speed);
+    if (needsFx(speed, semis)) {
+      buf = await stretchBuffer(ctx, buf, speed, semis, (p) => { if (entry.onProgress) entry.onProgress(p); });
+    }
     if (bufCache.get(key) === entry) {
       entry.buf = buf;
       bufFailed.delete(key);
@@ -392,8 +398,8 @@ function upcoming() {
   for (let k = nextIndex(sid); k < s.items.length && list.length < 2; k++) {
     const p = padById(s.items[k].padId);
     if (!p) continue;
-    const speed = speedOf(p), key = bufKey(p.fileId, speed);
-    if (!list.some((x) => x.key === key)) list.push({ key, fileId: p.fileId, speed });
+    const speed = speedOf(p), semis = semisOf(p), key = bufKey(p.fileId, speed, semis);
+    if (!list.some((x) => x.key === key)) list.push({ key, fileId: p.fileId, speed, semis });
   }
   return list;
 }
@@ -412,7 +418,7 @@ function preloadUpcoming() {
   if (!audio.ctx) return;
   const list = upcoming();
   pruneBufCache(new Set(list.map((x) => x.key)));
-  for (const x of list) prepareBuffer(x.fileId, x.speed).catch(() => {});
+  for (const x of list) prepareBuffer(x.fileId, x.speed, x.semis).catch(() => {});
 }
 
 let preloadTimer = 0;
@@ -702,7 +708,6 @@ function unlockAudio(e) {
     audio.pool.push({ input, source: input, pitch: null, routedPitch: false, gain, voice: null });
   }
   audio.ctx.resume().catch(() => {});
-  setupPitch();
   requestWakeLock();
   schedulePreload();
 }
@@ -836,19 +841,9 @@ function routeSlot(slot, usePitch) {
   }
 }
 
-/** Tom: em meios-tons, sem mudar a velocidade. Transição suave (~30 ms) para não estalar. */
-function applyPitch(v, pad) {
-  if (!v || !pad || !v.slot) return;
-  const semis = Number(pad.pitch) || 0;
-  routeSlot(v.slot, Math.abs(semis) > 0.001);
-  if (!v.slot.pitch || !v.slot.routedPitch) return;
-  try {
-    const p = v.slot.pitch.parameters.get('semitones');
-    const t = audio.ctx.currentTime;
-    p.cancelScheduledValues(0);
-    if (v.started) p.setTargetAtTime(semis, t, 0.03); // a tocar: transição suave
-    else p.setValueAtTime(semis, t);                  // a arrancar: valor certo logo
-  } catch { /* ignorar */ }
+/** Tom: vem já aplicado na versão em memória (calculada antes de tocar) — aqui só se garante o caminho direto. */
+function applyPitch(v) {
+  if (v && v.slot) routeSlot(v.slot, false);
 }
 
 /**
@@ -864,7 +859,8 @@ async function playPad(pad, sid = null, opts = {}) {
   if (!audio.ctx) { toast('Toca outra vez para ativar o som.'); return; }
 
   const speed = speedOf(pad);
-  const key = bufKey(pad.fileId, speed);
+  const semis = semisOf(pad);
+  const key = bufKey(pad.fileId, speed, semis);
   const slot = acquireSlot(opts.avoidSlot || null);
   const voice = {
     padId: pad.id, fileId: pad.fileId, key, slot,
@@ -890,10 +886,18 @@ async function playPad(pad, sid = null, opts = {}) {
   if (!buf) {
     audio.diag.waited++;
     render();
-    const msg = speed !== 1 ? `A preparar “${pad.name}” a ${Math.round(speed * 100)}%…` : `A preparar “${pad.name}”…`;
-    const tm = setTimeout(() => { if (stillCurrent()) toast(msg, 30000); }, 250);
+    const fx = [speed !== 1 ? `${Math.round(speed * 100)}%` : '', semis ? `tom ${semis > 0 ? '+' : ''}${semis}` : ''].filter(Boolean).join(', ');
+    const msg = fx ? `A preparar “${pad.name}” (${fx})…` : `A preparar “${pad.name}”…`;
+    const tm = setTimeout(() => { if (stillCurrent()) toast(msg, 60000); }, 250);
+    // Percentagem no próprio pad enquanto a velocidade/tom são calculados
+    const onProgress = (p) => {
+      if (!stillCurrent()) return;
+      voice.prepPct = Math.round(p * 100);
+      const tag = document.querySelector(`#main .pad[data-pad="${pad.id}"] [data-prep]`);
+      if (tag) tag.textContent = `A preparar ${voice.prepPct}%`;
+    };
     try {
-      buf = await prepareBuffer(pad.fileId, speed, true);
+      buf = await prepareBuffer(pad.fileId, speed, semis, true, onProgress);
     } catch (e) {
       clearTimeout(tm);
       if (stillCurrent()) {
@@ -1834,7 +1838,7 @@ function tileHTML(item, index, s) {
           ${armed ? '<span class="arm-tag" data-armtag>a seguir</span>' : ''}
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
-          ${v?.preparing ? '<span class="pause-tag">A preparar…</span>' : ''}
+          ${v?.preparing ? `<span class="pause-tag" data-prep>A preparar${v.prepPct != null ? ' ' + v.prepPct + '%' : '…'}</span>` : ''}
           ${v?.crowd && !v.paused ? '<span class="pause-tag">Público</span>' : ''}
           ${played ? '<span class="played-tag">Played</span>' : ''}
           <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
@@ -2253,7 +2257,7 @@ function openEditor(padId, ctx) {
         <div class="field fx-row">
           <span class="inline grow spd-group"><span class="lbl">Velocidade</span>
             <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
-          <span class="inline grow"><span class="lbl" title="Tom: ${esc(audio.pitchStatus)}">Tom${audio.pitchStatus.startsWith('indisponível') ? ' ⚠︎' : ''}</span>
+          <span class="inline grow pit-group"><span class="lbl">Tom</span>
             <button type="button" class="step" data-ed="pit-" title="−½ tom">−</button>${range('pitch', -12, 12, 1, pad.pitch || 0)}<button type="button" class="step" data-ed="pit+" title="+½ tom">+</button></span>
           <button type="button" class="mini" data-ed="resetfx" title="Repor velocidade 100% e tom 0">↺</button>
         </div>
@@ -2301,16 +2305,26 @@ function openEditor(padId, ctx) {
     syncLock();
   };
   const live = () => audio.voices.get(pad.id);
-  // A velocidade só muda com este pad parado (a versão em memória é calculada antes de tocar).
+  // Velocidade e tom só mudam com este pad parado (a versão em memória é calculada antes de tocar).
   const syncLock = () => {
     const locked = !!live();
-    const grp = d.querySelector('.spd-group');
-    if (!grp) return;
-    grp.classList.toggle('locked', locked);
-    grp.title = locked ? 'Para mudar a velocidade, pára primeiro este pad' : '';
-    grp.querySelectorAll('input, button').forEach((x) => { x.disabled = locked; });
+    for (const sel of ['.spd-group', '.pit-group']) {
+      const grp = d.querySelector(sel);
+      if (!grp) continue;
+      grp.classList.toggle('locked', locked);
+      grp.title = locked ? 'Para mudar a velocidade e o tom, pára primeiro este pad' : '';
+      grp.querySelectorAll('input, button').forEach((x) => { x.disabled = locked; });
+    }
     const rb = d.querySelector('[data-ed="resetfx"]');
-    if (rb) rb.title = locked ? 'Repor tom 0 (a velocidade só muda com o pad parado)' : 'Repor velocidade 100% e tom 0';
+    if (rb) { rb.disabled = locked; rb.title = locked ? 'Pára o pad para repor velocidade e tom' : 'Repor velocidade 100% e tom 0'; }
+  };
+  // Depois de mudar velocidade/tom, prepara já a nova versão em segundo plano
+  let prepT = 0;
+  const prepSoon = () => {
+    clearTimeout(prepT);
+    prepT = setTimeout(() => {
+      if (!live() && needsFx(speedOf(pad), semisOf(pad))) prepareBuffer(pad.fileId, speedOf(pad), semisOf(pad)).catch(() => {});
+    }, 900);
   };
   d._syncLock = syncLock;
   outputs();
@@ -2323,8 +2337,13 @@ function openEditor(padId, ctx) {
       case 'speed':
         if (live()) { t.value = Math.round((pad.speed || 1) * 100); return; }
         pad.speed = Number(t.value) / 100;
+        prepSoon();
         break;
-      case 'pitch': pad.pitch = Number(t.value); applyPitch(live(), pad); break;
+      case 'pitch':
+        if (live()) { t.value = semisOf(pad); return; }
+        pad.pitch = Number(t.value);
+        prepSoon();
+        break;
       case 'startTime': pad.startTime = Number(t.value); break;
       case 'loop': pad.loop = t.checked; break;
       case 'fadeIn': pad.fadeIn = Number(t.value); break;
@@ -2357,15 +2376,15 @@ function openEditor(padId, ctx) {
     const s = setlistById(ctx.sid);
     const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
     const stepFx = (kind, delta) => {
+      if (live()) { toast('Para mudar a velocidade e o tom, pára primeiro este pad.'); return; }
       if (kind === 'speed') {
-        if (live()) { toast('Para mudar a velocidade, pára primeiro este pad.'); return; }
         pad.speed = clamp(Math.round((pad.speed || 1) * 100) + delta, 50, 150) / 100;
         form.elements.speed.value = Math.round(pad.speed * 100);
       } else {
         pad.pitch = clamp((Number(pad.pitch) || 0) + delta, -12, 12);
         form.elements.pitch.value = pad.pitch;
-        applyPitch(live(), pad);
       }
+      prepSoon();
       outputs(); save(); render();
     };
     switch (b.dataset.ed) {
@@ -2374,10 +2393,9 @@ function openEditor(padId, ctx) {
       case 'pit-': stepFx('pitch', -1); break;
       case 'pit+': stepFx('pitch', 1); break;
       case 'resetfx':
-        if (!live()) { pad.speed = 1; form.elements.speed.value = 100; }
-        pad.pitch = 0;
-        form.elements.pitch.value = 0;
-        applyPitch(live(), pad);
+        if (live()) return;
+        pad.speed = 1; form.elements.speed.value = 100;
+        pad.pitch = 0; form.elements.pitch.value = 0;
         outputs(); save(); render();
         break;
       case 'usepos': {
@@ -2432,6 +2450,7 @@ function helpHTML() {
       ['Toque durante o fade-out', 'Reverte o fade: o volume volta ao que estava e a música continua.'],
       ['Toque num pad âmbar', 'A mesma música está a tocar noutra setlist: vai até ela.'],
       ['Toque longo', 'Abre o editor do pad (nome, cor, volume, Público, velocidade, tom, auto-play, início, fades…).'],
+      ['Velocidade e tom', 'Mudam-se no editor com o pad parado; a versão nova é calculada antes de tocar, com alta qualidade.'],
       ['Duplo toque sem querer', 'Dois toques em menos de 0,7 s contam como um só.'],
       ['Pad +', 'Importa músicas da app Ficheiros. No Mac também podes arrastar ficheiros para a zona dos pads.'],
     ]),
@@ -2439,7 +2458,7 @@ function helpHTML() {
       ['Verde', 'A tocar (a luz roda à volta).'],
       ['Verde esbatido', 'A tocar em modo Público.'],
       ['Laranja', 'A fazer fade-out.'],
-      ['Vermelho', 'A preparar a música (um instante).'],
+      ['Vermelho', 'A preparar a música: um instante; com velocidade ou tom alterados, uns segundos (mostra a %).'],
       ['Âmbar (só a luz)', 'Cópia da música que está a tocar noutro sítio.'],
       ['Branco a respirar', '<b>A seguir</b>: vai arrancar sozinho (auto-play).'],
       ['Laranja + contagem', 'Arranca em N s; a barra no topo enche até ao arranque.'],
@@ -2529,7 +2548,7 @@ async function openMenu() {
           ${row('Versão', 'v' + esc(APP_LABEL))}
           ${row('Músicas guardadas', `${files.size} · ${mb(total)} · ${state.pads.length} pad(s)`)}
           ${storage ? row('Espaço usado pelo browser', storage) : ''}
-          ${row('Tom (processador)', esc(audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'))}
+          ${row('Velocidade e tom', audio.stretchEngine === 'wsola' ? 'método simples (o principal não arrancou)' : audio.stretchEngine ? 'Signalsmith Stretch (alta qualidade)' : 'Signalsmith Stretch (ainda não usado)')}
           ${row('Desde que a app abriu', `tocadas ${dg.plays} · esperaram pela preparação ${dg.waited} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0} · prontas em memória ${ready}`)}
         </div>
 

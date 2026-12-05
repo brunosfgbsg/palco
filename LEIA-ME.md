@@ -10,9 +10,10 @@ velocidade e tom e auto-play. Funciona offline depois de instalada.
 |---|---|
 | `index.html` | Estrutura da página |
 | `styles.css` | Aspeto (tema escuro, pensado para palco) |
+| `signalsmith-stretch.js` | Biblioteca Signalsmith Stretch (MIT) — velocidade e tom com alta qualidade |
 | `app.js` | Toda a lógica: áudio, pads, setlists, armazenamento |
-| `pitch-worklet.js` | Processador de áudio que muda o tom |
-| `stretch-worker.js` | Calcula a velocidade (sem mudar o tom) antes de tocar |
+| `pitch-worklet.js` | Antigo processador de tom em tempo real (já não é usado) |
+| `stretch-worker.js` | Calcula velocidade e tom antes de tocar (usa o Signalsmith Stretch) |
 | `sw.js` | Service worker — guarda a app para funcionar sem internet |
 | `manifest.webmanifest` + `icons/` | Nome e ícone quando instalada |
 
@@ -97,9 +98,11 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   prepara sempre o próximo pad da setlist e o seguinte; ficam em memória só 3 músicas (~10 MB por minuto de música).
   Um pad que ainda não estava preparado (p. ex. o primeiro toque depois de abrir a app, ou fora da ordem da setlist)
   fica vermelho e mostra **A preparar…** durante um instante e arranca logo a seguir.
-- **Velocidade** (v0.45): a versão em memória já vem com a velocidade aplicada (calculada antes, com qualidade, sem
-  mudar o tom). Por isso a velocidade de um pad **só se muda com esse pad parado** — pode ser enquanto outro toca.
-  Depois de mudar, a preparação demora uns segundos; se o pad for o próximo da setlist, fica pronta sozinha.
+- **Velocidade e tom** (v1.1.8): calculados antes de tocar com o **Signalsmith Stretch** (biblioteca profissional,
+  licença MIT — ficheiro `signalsmith-stretch.js`), com muito melhor qualidade do que antes. Mudam-se no editor
+  **com o pad parado** (pode ser enquanto outro toca); a versão nova começa logo a ser preparada em segundo plano.
+  Ao tocar um pad com velocidade/tom alterados que ainda não esteja pronto, o pad fica vermelho com “A preparar N%”
+  (uns segundos numa música de 5 min). Pads a 100% e tom 0 não passam por nenhum processamento.
 - **Voltar à app** (v0.36): no iPad, ir para outra app pode deixar o motor de som “mudo”. Ao voltar, o Palco
   reconstrói o motor de som no primeiro toque em que nada está a tocar (se algo continuou a tocar, não mexe).
 - **Estabilidade do som** (v0.31): o som vai direto do ficheiro para a saída; o processador de tom só entra quando o
