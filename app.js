@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 70;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.3';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 71;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.1.4';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1865,9 +1865,6 @@ function setlistHTML(s) {
     </div>
     ${s.items.length ? '' : `<p class="empty-hint">Setlist vazia. Toca no <strong>+</strong> para escolher músicas da app Ficheiros — cada música passa a ser um pad. No Mac também podes arrastar ficheiros de áudio para aqui.</p>`}
     <div class="sl-foot">
-      <span class="hint">${ui.reorder
-        ? 'Modo edição: toque = editar · manter e arrastar = mudar de lugar'
-        : 'Toque: tocar (o anterior pára) · Toque no que está a tocar: Público (volume baixo) / normal · Fade-out: ◣ · Toque longo: editar'}</span>
       <span class="spacer"></span>
       <button class="btn" data-act="rename-setlist" ${dis}>Renomear setlist</button>
       ${s.items.length ? `<button class="btn danger" data-act="clear-setlist" ${dis}>Limpar pads da setlist</button>` : ''}
@@ -2423,6 +2420,55 @@ function openEditor(padId, ctx) {
   if (!d.open) d.showModal();
 }
 
+/** Separador "Instruções" do ⋯: toques, controlos e gestos. */
+function helpHTML() {
+  const sec = (title, rows) => `<div class="set-section">${title}</div>
+    <div class="help-list">${rows.map(([k, v]) => `<div class="help-row"><span class="help-k">${k}</span><span class="help-v">${v}</span></div>`).join('')}</div>`;
+  return [
+    sec('Pads', [
+      ['Toque', 'Toca a música. A que estava a tocar pára de imediato.'],
+      ['Toque no pad a tocar', '<b>Modo Público</b>: o volume baixa (para o público cantar). Outro toque volta ao normal.'],
+      ['Toque no pad em pausa', 'Retoma no ponto onde parou.'],
+      ['Toque durante o fade-out', 'Reverte o fade: o volume volta ao que estava e a música continua.'],
+      ['Toque num pad âmbar', 'A mesma música está a tocar noutra setlist: vai até ela.'],
+      ['Toque longo', 'Abre o editor do pad (nome, cor, volume, Público, velocidade, tom, auto-play, início, fades…).'],
+      ['Duplo toque sem querer', 'Dois toques em menos de 0,7 s contam como um só.'],
+      ['Pad +', 'Importa músicas da app Ficheiros. No Mac também podes arrastar ficheiros para a zona dos pads.'],
+    ]),
+    sec('Cores e sinais dos pads', [
+      ['Verde', 'A tocar (a luz roda à volta).'],
+      ['Verde esbatido', 'A tocar em modo Público.'],
+      ['Laranja', 'A fazer fade-out.'],
+      ['Vermelho', 'A preparar a música (um instante).'],
+      ['Âmbar (só a luz)', 'Cópia da música que está a tocar noutro sítio.'],
+      ['Branco a respirar', '<b>A seguir</b>: vai arrancar sozinho (auto-play).'],
+      ['Laranja + contagem', 'Arranca em N s; a barra no topo enche até ao arranque.'],
+      ['▶ no número', 'É o próximo da setlist.'],
+      ['PLAYED', 'Já tocou nesta sessão.'],
+    ]),
+    sec('Barra de baixo', [
+      ['▶', 'Retoma a pausa; se nada estiver a tocar, toca o próximo da setlist.'],
+      ['⏸', 'Pausa. Retoma no mesmo ponto com ▶ ou com um toque no pad.'],
+      ['■', 'Pára já. Não dispara o auto-play.'],
+      ['◣', 'Fade-out. Outra vez durante o fade: corta logo.'],
+      ['Barra de tempo', 'Arrasta para mudar a posição da música.'],
+      ['Relógio', 'Hora atual.'],
+    ]),
+    sec('Barra de cima', [
+      ['Separadores', 'Setlists, com nº de músicas e duração. A luz verde no separador mostra onde está a tocar.'],
+      ['− ▦ +', 'Tamanho dos pads.'],
+      ['🔊', 'Volume geral.'],
+      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores.'],
+      ['⟳ Atualizar', 'Aparece quando há uma versão nova (só atualiza com nada a tocar).'],
+    ]),
+    sec('Gestos', [
+      ['Deslizar para o lado', 'Na zona dos pads: setlist seguinte (dedo para a esquerda) ou anterior (para a direita).'],
+      ['Deslizar para cima/baixo', 'Percorre os pads da setlist.'],
+      ['Manter e arrastar', 'No modo Editar: muda pads e separadores de lugar.'],
+    ]),
+  ].join('');
+}
+
 /**
  * ⋯ Definições — janela no mesmo estilo do editor dos pads: opções (ligar/desligar),
  * ações e informação. Novas definições da app entram na secção "Definições".
@@ -2447,10 +2493,14 @@ async function openMenu() {
   d.innerHTML = `
     <form method="dialog">
       <div class="dlg-head">
-        <strong>Definições</strong>
+        <div class="set-tabs" role="tablist">
+          <button type="button" role="tab" data-tab="set">Definições</button>
+          <button type="button" role="tab" data-tab="help">Instruções</button>
+        </div>
         <button class="btn" value="close">Fechar</button>
       </div>
-      <div class="dlg-body compact settings">
+      <div class="dlg-body compact settings help-pane" data-pane="help">${helpHTML()}</div>
+      <div class="dlg-body compact settings" data-pane="set">
         <div class="set-section">Definições</div>
         <label class="set-toggle">
           <span class="set-text"><strong>Luz ao ritmo da música</strong>
@@ -2486,7 +2536,15 @@ async function openMenu() {
       applyPulseSetting();
     }
   };
+  const showTab = (t) => {
+    ui.settingsTab = t;
+    d.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('sel', b.dataset.tab === t));
+    d.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== t; });
+  };
+  showTab(ui.settingsTab || 'set');
   d.onclick = (e) => {
+    const tb = e.target.closest('[data-tab]');
+    if (tb) { showTab(tb.dataset.tab); return; }
     const b = e.target.closest('[data-set]');
     if (!b) return;
     switch (b.dataset.set) {

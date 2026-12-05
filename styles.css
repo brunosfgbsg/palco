@@ -988,3 +988,16 @@ main.swiping > * { visibility: hidden; }
   #btn-reorder { font-size: 0; }
   #btn-reorder::before { content: "✎"; font-size: 17px; }
 }
+
+/* ⋯: separadores Definições / Instruções */
+.set-tabs { display: flex; gap: 4px; background: #26262e; border-radius: 10px; padding: 3px; }
+.set-tabs button { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+.set-tabs button.sel { background: #3a3a44; color: var(--text); }
+#settings .dlg-body[hidden] { display: none; }
+#settings .dlg-body { height: min(560px, calc(90vh - 66px)); }
+.help-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.help-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 8px 12px; font-size: 13.5px; line-height: 1.35; }
+.help-row + .help-row { border-top: 1px solid var(--line); }
+.help-k { font-weight: 700; }
+.help-v { color: #d0d0d8; }
+@media (max-width: 600px) { .help-row { grid-template-columns: 1fr; gap: 2px; } }
