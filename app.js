@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 68;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.1';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 69;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.1.2';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2702,11 +2702,35 @@ async function newestCachedVersion() {
   return Math.max(0, ...keys.map((k) => Number((k.match(/^palco-v(\d+)$/) || [])[1] || 0)));
 }
 
-function showUpdateButton() {
+/** Etiqueta (ex.: "1.1.2") da versão nova já descarregada, lida da cópia guardada. */
+async function newestCachedLabel() {
+  try {
+    const keys = (await caches.keys()).filter((k) => /^palco-v\d+$/.test(k));
+    if (!keys.length) return null;
+    const newest = keys.sort((x, y) => Number(y.slice(7)) - Number(x.slice(7)))[0];
+    const cache = await caches.open(newest);
+    const resp = (await cache.match('./app.js')) || (await cache.match('app.js'));
+    if (!resp) return null;
+    const m = (await resp.text()).match(/const APP_LABEL = '([^']+)'/);
+    return m ? m[1] : null;
+  } catch { return null; }
+}
+
+/** Botão "Atualizar" com a versão nova (ex.: "⟳ Atualizar para v1.1.2"). */
+async function showUpdateButton() {
   const b = $('#btn-update');
-  if (!b.hidden) return;
+  const label = (await newestCachedLabel()) || serverLabel; // a cópia descarregada é a que vai entrar
+  if (label) serverLabel = label;
+  const was = !b.hidden;
+  b.innerHTML = label
+    ? `<span class="upd-full">⟳ Atualizar para v${esc(label)}</span><span class="upd-short">⟳ v${esc(label)}</span>`
+    : '⟳ Atualizar';
+  b.title = label ? `Versão nova disponível: v${label} (tens a v${APP_LABEL})` : 'Há uma versão nova da app';
   b.hidden = false;
-  toast('Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
+  if (!was) {
+    toast(label ? `Nova versão do Palco disponível: v${label} (tens a v${APP_LABEL}). Toca em “Atualizar” quando quiseres.`
+      : 'Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
+  }
 }
 
 /** Só atualiza quando não está nada a tocar (o utilizador volta a tocar em Atualizar). */
@@ -2729,8 +2753,8 @@ async function checkForUpdate(manual) {
   try {
     // Já descarregada antes (ex.: numa abertura anterior) mas ainda não em uso?
     if ((await newestCachedVersion()) > APP_VERSION) {
-      showUpdateButton();
-      if (manual) showSheet(`Há uma versão nova pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+      await showUpdateButton();
+      if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
       return;
     }
     if (!navigator.onLine) { if (manual) toast('Sem ligação à internet: não é possível verificar.'); return; }
@@ -2743,7 +2767,7 @@ async function checkForUpdate(manual) {
     if (manual) toast(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} disponível. A descarregar…`, 20000);
     if (swReg) await swReg.update().catch(() => {});
     for (let i = 0; i < 40 && (await newestCachedVersion()) < sv; i++) await sleep(500);
-    showUpdateButton();
+    await showUpdateButton();
     if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
   } catch (e) {
     if (manual) toast('Não foi possível verificar: ' + e.message, 5000);

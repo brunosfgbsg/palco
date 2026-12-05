@@ -971,3 +971,8 @@ main.swiping > * { visibility: hidden; }
 /* Relógio menos intenso (branco suavizado; segundos ainda um pouco mais discretos) */
 .clock { color: rgba(235,235,245,.72); }
 .clock .ss { color: rgba(235,235,245,.55); }
+
+/* Botão Atualizar: com a versão nova; em ecrãs estreitos só "⟳ v1.1.3" */
+.btn.update { white-space: nowrap; }
+.btn.update .upd-short { display: none; }
+@media (max-width: 600px) { .btn.update .upd-full { display: none; } .btn.update .upd-short { display: inline; } }

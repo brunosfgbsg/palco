@@ -109,7 +109,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **App Música**: uma web app não tem acesso à biblioteca da app Música. Músicas compradas no iTunes (sem DRM)
   podem ser exportadas no Mac para o iCloud Drive e importadas pela app Ficheiros. Músicas do Apple Music têm DRM.
 - **Atualizar a app**: muda `APP_VERSION` e `APP_LABEL` (app.js) e, em sw.js, `CACHE = 'palco-vNN'` e `// LABEL:` — iguais —, carrega os ficheiros no GitHub e faz Commit. No iPad, ao abrir a app (com rede) aparece o botão verde
-  **⟳ Atualizar** na barra de cima (ou usa ⋯ → Verificar atualizações) — só atualiza quando nada está a tocar; toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
+  **⟳ Atualizar para vX.Y.Z** na barra de cima, com a versão nova (no iPhone, só “⟳ vX.Y.Z”) (ou usa ⋯ → Verificar atualizações) — só atualiza quando nada está a tocar; toca nele e confirma a versão ao lado de “Palco” ou em ⋯.
   Não apagues o ícone da app para reinstalar: no iPad isso apaga as músicas guardadas.
 
 ## O que pode parar a música
