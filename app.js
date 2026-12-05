@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 69;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.2';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 70;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.1.3';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2182,7 +2182,7 @@ function showSheet(title, actions, footer = '') {
   d.innerHTML = `
     <div class="sheet">
       ${title ? `<div class="sheet-title">${esc(title)}</div>` : ''}
-      ${actions.map((a, i) => `<button class="btn ${a.danger ? 'danger' : ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}
+      ${actions.map((a, i) => `<button class="btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary-green' : ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}
       <button class="btn" data-i="-1">Cancelar</button>
       ${footer ? `<div class="sheet-footer">${esc(footer)}</div>` : ''}
     </div>`;
@@ -2754,7 +2754,7 @@ async function checkForUpdate(manual) {
     // Já descarregada antes (ex.: numa abertura anterior) mas ainda não em uso?
     if ((await newestCachedVersion()) > APP_VERSION) {
       await showUpdateButton();
-      if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+      if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: `⟳ Atualizar para ${serverLabel ? 'v' + serverLabel : 'a versão nova'}`, fn: doUpdate, primary: true }]);
       return;
     }
     if (!navigator.onLine) { if (manual) toast('Sem ligação à internet: não é possível verificar.'); return; }
@@ -2768,7 +2768,7 @@ async function checkForUpdate(manual) {
     if (swReg) await swReg.update().catch(() => {});
     for (let i = 0; i < 40 && (await newestCachedVersion()) < sv; i++) await sleep(500);
     await showUpdateButton();
-    if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: 'Atualizar agora', fn: doUpdate }]);
+    if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: `⟳ Atualizar para ${serverLabel ? 'v' + serverLabel : 'a versão nova'}`, fn: doUpdate, primary: true }]);
   } catch (e) {
     if (manual) toast('Não foi possível verificar: ' + e.message, 5000);
   } finally {

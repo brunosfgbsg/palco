@@ -976,3 +976,15 @@ main.swiping > * { visibility: hidden; }
 .btn.update { white-space: nowrap; }
 .btn.update .upd-short { display: none; }
 @media (max-width: 600px) { .btn.update .upd-full { display: none; } .btn.update .upd-short { display: inline; } }
+/* Botão "Atualizar" no aviso de versão nova: verde, igual ao da barra de cima */
+.sheet .btn.primary-green { background: var(--green); border-color: var(--green); color: #052b13; font-weight: 700; }
+/* iPhone na vertical: barra de cima mais compacta para o ⋯ caber sempre (também com o Atualizar) */
+@media (max-width: 600px) {
+  .actions { gap: 6px; }
+  .sz-icon { display: none; }
+  .vol { font-size: 14px; }
+  .vol input { width: 56px; }
+  .actions .btn { padding-left: 10px; padding-right: 10px; }
+  #btn-reorder { font-size: 0; }
+  #btn-reorder::before { content: "✎"; font-size: 17px; }
+}
