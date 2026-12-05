@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 58;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.0.2';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
+const APP_VERSION = 59;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.3';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1602,8 +1602,14 @@ function setupClock() {
   if (!el) return;
   const upd = () => {
     const d = new Date();
-    const txt = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    if (el.textContent !== txt) el.textContent = txt;
+    const p2 = (n) => String(n).padStart(2, '0');
+    // Só se troca o texto que muda (1 vez por segundo): custo desprezável, o som corre à parte.
+    if (!el._hm) el.innerHTML = '<span class="hm"></span><span class="ss"></span>';
+    el._hm = el._hm || el.querySelector('.hm');
+    el._ss = el._ss || el.querySelector('.ss');
+    const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    if (el._hm.textContent !== hm) el._hm.textContent = hm;
+    el._ss.textContent = ':' + p2(d.getSeconds());
     setTimeout(upd, 1000 - (Date.now() % 1000) + 20);
   };
   upd();

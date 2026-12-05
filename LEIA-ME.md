@@ -56,7 +56,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   ■ parar já · ◣ fade out (repetir = corte; em pausa, retoma no ponto onde parou e faz o fade a partir daí).
   A pausa guarda a posição exata; retomar (▶ ou tocar no pad) arranca a música de novo num leitor limpo a partir
   desse ponto, com uma entrada suave (no Safari, retomar o mesmo leitor faz o som engasgar). Ao lado, a **timeline**: arrasta o cursor para avançar/recuar; por cima
-  do cursor vês o tempo decorrido e no fim da barra o tempo que falta. À direita, em grande, a **hora atual** (no iPhone fica ao lado dos botões).
+  do cursor vês o tempo decorrido e no fim da barra o tempo que falta. À direita, em grande, a **hora atual**, com segundos (no iPhone fica ao lado dos botões).
 - **Auto-play** é uma opção de cada pad (no editor, desligada por omissão): se ativa, o pad arranca sozinho quando a
   música anterior da setlist termina — sozinha ou com fade-out (◣ ou toque no pad) — após o intervalo escolhido
   (padrão 1 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO” e, durante a espera, a contagem.

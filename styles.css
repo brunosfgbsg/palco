@@ -860,15 +860,18 @@ main { overflow-x: hidden; }
   align-items: center;
   padding: 0 4px 0 10px;
   border-left: 1px solid var(--line);
-  font: 700 46px/1 -apple-system, system-ui, sans-serif;
+  font: 700 42px/1 -apple-system, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -.02em;
+  letter-spacing: -.03em;
   color: var(--text);
 }
+/* Segundos um pouco mais pequenos, alinhados pela base dos números */
+.clock { align-items: baseline; padding-top: 7px; }
+.clock .ss { font-size: .7em; letter-spacing: -.02em; }
 @media (max-width: 600px) {
   /* iPhone: botões e relógio na 1.ª linha, a timeline na 2.ª */
   .transport .tbtns { flex: 1 1 0; min-width: 0; }
-  .transport .clock { order: 1; font-size: 40px; padding-left: 8px; }
+  .transport .clock { order: 1; font-size: 34px; padding-left: 8px; }
   .transport .timeline { order: 2; }
 }
 
