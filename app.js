@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 61;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.0.5';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
+const APP_VERSION = 62;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.6';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2388,30 +2388,84 @@ function openEditor(padId, ctx) {
   if (!d.open) d.showModal();
 }
 
+/**
+ * ⋯ Definições — janela no mesmo estilo do editor dos pads: opções (ligar/desligar),
+ * ações e informação. Novas definições da app entram na secção "Definições".
+ */
 async function openMenu() {
+  const d = $('#settings');
   const files = new Map();
   for (const p of state.pads) files.set(p.fileId, p.fileSize || 0);
   const total = [...files.values()].reduce((a, b) => a + b, 0);
   const dg = audio.diag;
   const ready = [...bufCache.values()].filter((e) => e.buf).length;
-  let info = `Diagnóstico de áudio (desde que a app abriu): músicas tocadas ${dg.plays} · tiveram de esperar pela preparação ${dg.waited} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0} · prontas em memória agora ${ready}\n`;
-  info += `Palco v${APP_LABEL} · Tom: ${audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'}\n${files.size} música(s) guardada(s) · ${mb(total)} · ${state.pads.length} pad(s)\n`;
+  let storage = '';
   try {
     const est = await navigator.storage?.estimate?.();
-    const persisted = await navigator.storage?.persisted?.();
     if (est) {
       const gb = (n) => (n / 1073741824).toFixed(2) + ' GB';
-      info += `Espaço usado pelo browser: ${gb(est.usage || 0)} de ${gb(est.quota || 0)}`;
-      if (persisted !== undefined) info += `\nArmazenamento persistente: ${persisted ? 'sim' : 'não'}`;
+      storage = `${gb(est.usage || 0)} de ${gb(est.quota || 0)}`;
     }
   } catch {}
-  showSheet(info, [
-    { label: `Verificar atualizações (tens a v${APP_LABEL})`, fn: () => checkForUpdate(true) },
-    { label: `Luz ao ritmo da música: ${state.pulseLight ? 'ligada — desligar' : 'desligada — ligar'}`,
-      fn: () => { state.pulseLight = !state.pulseLight; save(); applyPulseSetting(); toast(`Luz ao ritmo da música ${state.pulseLight ? 'ligada' : 'desligada'}.`); } },
-    { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
-    { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
-  ], `Palco v${APP_LABEL} · Designed and Developed by ${AUTHOR}`);
+  const row = (label, value) => `<div class="info-row"><span>${label}</span><span>${value}</span></div>`;
+
+  d.innerHTML = `
+    <form method="dialog">
+      <div class="dlg-head">
+        <strong>Definições</strong>
+        <button class="btn" value="close">Fechar</button>
+      </div>
+      <div class="dlg-body compact settings">
+        <div class="set-section">Definições</div>
+        <label class="set-toggle">
+          <span class="set-text"><strong>Luz ao ritmo da música</strong>
+            <small>A luz do pad que está a tocar e o halo à volta ficam mais fortes nos momentos intensos.</small></span>
+          <input type="checkbox" name="pulseLight" ${state.pulseLight ? 'checked' : ''}>
+        </label>
+
+        <div class="set-section">Ações</div>
+        <div class="set-actions">
+          <button type="button" class="btn" data-set="update">Verificar atualizações</button>
+          <button type="button" class="btn" data-set="color">Pôr todos os pads na cor padrão</button>
+          <button type="button" class="btn" data-set="played">Limpar marcas “Played” (todas as setlists)</button>
+        </div>
+
+        <div class="set-section">Informação</div>
+        <div class="set-info">
+          ${row('Versão', 'v' + esc(APP_LABEL))}
+          ${row('Músicas guardadas', `${files.size} · ${mb(total)} · ${state.pads.length} pad(s)`)}
+          ${storage ? row('Espaço usado pelo browser', storage) : ''}
+          ${row('Tom (processador)', esc(audio.unlocked ? audio.pitchStatus : 'toca um pad primeiro'))}
+          ${row('Desde que a app abriu', `tocadas ${dg.plays} · esperaram pela preparação ${dg.waited} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0} · prontas em memória ${ready}`)}
+        </div>
+
+        <div class="sheet-footer">Palco v${esc(APP_LABEL)} · Designed and Developed by ${esc(AUTHOR)}</div>
+      </div>
+    </form>`;
+
+  d.onchange = (e) => {
+    const t = e.target;
+    if (t.name === 'pulseLight') {
+      state.pulseLight = t.checked;
+      save();
+      applyPulseSetting();
+    }
+  };
+  d.onclick = (e) => {
+    const b = e.target.closest('[data-set]');
+    if (!b) return;
+    switch (b.dataset.set) {
+      case 'update': d.close(); checkForUpdate(true); break;
+      case 'color':
+        state.pads.forEach((p) => { p.color = DEFAULT_COLOR; });
+        save(); render(); toast('Todos os pads na cor padrão.');
+        break;
+      case 'played':
+        state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.');
+        break;
+    }
+  };
+  d.showModal();
 }
 
 // =====================================================================

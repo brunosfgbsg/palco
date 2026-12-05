@@ -77,8 +77,10 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   4 maiores (até ao dobro). Fica guardado.
 - **Nomes compridos**: o nome aparece completo — a letra encolhe o necessário para caber no pad (até 65% do
   tamanho normal, nunca abaixo de 12 px). Só se nem assim couber é que termina em “…”; nesse caso aumenta os pads.
-- **⋯**: verificar atualizações, **luz ao ritmo da música** (a luz do pad que está a tocar e o halo à volta ficam mais
-  fortes nos momentos intensos; desligada por omissão), cor padrão para todos, limpar PLAYED (todas as setlists), espaço usado.
+- **⋯ Definições**: janela no estilo do editor dos pads, com três partes — **Definições** (opções de ligar/desligar,
+  p. ex. **luz ao ritmo da música**: a luz do pad que está a tocar e o halo ficam mais fortes nos momentos intensos;
+  desligada por omissão), **Ações** (verificar atualizações, cor padrão para todos, limpar PLAYED em todas as setlists)
+  e **Informação** (versão, músicas guardadas, espaço usado, diagnóstico de áudio).
 
 ## Músicas e espaço
 - Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).
