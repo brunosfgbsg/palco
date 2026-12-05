@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 62;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.0.6';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
+const APP_VERSION = 63;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.7';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1462,6 +1462,7 @@ function render() {
   renderTabs();
   renderSetlist(currentSetlist());
   fitNames();
+  updateArmed();
   // Botões que não podem ser usados no pad que está a tocar
   const busy = audio.voices.has(ui.editingPadId);
   document.querySelectorAll('#editor [data-ed="replace"], #editor [data-ed="remove"], #editor [data-ed="deleteall"]')
@@ -1805,7 +1806,13 @@ function tileHTML(item, index, s) {
   const echo = !!voice && !isPrimary;
   const played = !voice && state.played.includes(p.id);
   const isNext = index === nextIndex(s.id);
-  const cls = ['pad', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '', v?.crowd ? 'crowd' : '',
+  // "Armado": é o próximo, tem auto-play e vai mesmo arrancar sozinho (a música desta
+  // setlist está a tocar, ou já está a contar o intervalo).
+  const cur = currentVoice();
+  const armed = isNext && p.autoPlay && !voice && (
+    (ui.countdownEnd && ui.countdownItemId === item.id) ||
+    (cur && !cur.preparing && cur.sid === s.id));
+  const cls = ['pad', armed ? 'armed' : '', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '', v?.crowd ? 'crowd' : '',
     echo ? 'echo' : '', played ? 'played' : '', isNext ? 'next' : ''].join(' ');
   const speed = Number(p.speed) || 1, pitch = Number(p.pitch) || 0;
   const rate = speed;
@@ -1824,7 +1831,7 @@ function tileHTML(item, index, s) {
           ${speed !== 1 ? `<span class="fx-tag" title="Velocidade">${Math.round(speed * 100)}%</span>` : ''}
           ${pitch !== 0 ? `<span class="fx-tag" title="Tom">${pitch > 0 ? '♯+' + pitch : '♭' + pitch}</span>` : ''}
           ${p.autoPlay ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.autoGap ? ' ' + p.autoGap + 's' : ''}</span>` : ''}
-          ${ui.countdownEnd && ui.countdownItemId === item.id ? '<span id="countdown" class="countdown-tag"></span>' : ''}
+          ${armed ? '<span class="arm-tag" data-armtag>a seguir</span>' : ''}
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
           ${v?.preparing ? '<span class="pause-tag">A preparar…</span>' : ''}
@@ -1833,6 +1840,7 @@ function tileHTML(item, index, s) {
           <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
         </div>
         <div class="bar"><div class="fill" ${v ? `data-fill="${p.id}"` : ''}></div></div>
+        ${armed ? '<div class="arm-bar"><div class="arm-fill" data-armfill></div></div>' : ''}
       </div>
     </button>`;
 }
@@ -1943,12 +1951,39 @@ function tick() {
     document.querySelectorAll(`[data-fill="${padId}"]`).forEach((e) => { e.style.width = width; });
   }
   updateTimeline();
-  const cd = $('#countdown');
-  if (cd) {
-    cd.textContent = ui.countdownEnd
-      ? `em ${Math.max(0, (ui.countdownEnd - performance.now()) / 1000).toFixed(1)} s` : '';
-  }
+  updateArmed();
   if (audio.voices.size || ui.countdownEnd) startTicker();
+}
+
+/**
+ * Pad seguinte com auto-play: quanto falta para arrancar sozinho (s), ou null se não
+ * se sabe (música em loop ou em pausa).
+ */
+function secsToAutoStart(tile) {
+  if (ui.countdownEnd) return Math.max(0, (ui.countdownEnd - performance.now()) / 1000);
+  const v = currentVoice();
+  const pad = v && padById(v.padId);
+  const nextPad = padById(tile.dataset.pad);
+  if (!v || !pad || !nextPad || v.paused || v.preparing || !audio.ctx) return null;
+  const gap = clamp(Number(nextPad.autoGap) || 0, 0, 60);
+  if (v.stopping) return Math.max(0, v.fadeStart + v.fadeDur - audio.ctx.currentTime) + gap;
+  if (v.loop) return null;
+  return Math.max(0, realDuration(v, pad) - voicePos(v)) / voiceRate(v) + gap;
+}
+
+const ARM_WINDOW = 15; // últimos segundos antes de arrancar: contagem e barra a encher
+
+/** Animação "vai arrancar a seguir" no pad com auto-play (atualiza com os tempos). */
+function updateArmed() {
+  const tile = document.querySelector('#main .pad.armed');
+  if (!tile) return;
+  const secs = secsToAutoStart(tile);
+  const soon = secs != null && secs <= ARM_WINDOW;
+  tile.classList.toggle('imminent', soon);
+  const tag = tile.querySelector('[data-armtag]');
+  const fill = tile.querySelector('[data-armfill]');
+  if (tag) tag.textContent = soon ? (secs < 0.5 ? 'a arrancar' : `arranca em ${Math.ceil(secs)} s`) : 'a seguir';
+  if (fill) fill.style.width = (soon ? clamp(1 - secs / ARM_WINDOW, 0, 1) * 100 : 0) + '%';
 }
 
 // ---------- Toque / toque longo ----------

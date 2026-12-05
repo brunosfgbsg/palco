@@ -931,3 +931,21 @@ main.swiping > * { visibility: hidden; }
 .info-row > span:first-child { color: var(--muted); flex: none; }
 .info-row > span:last-child { text-align: right; }
 .settings .sheet-footer { margin-top: 16px; }
+
+/* ---------- Próximo pad com auto-play: "vai arrancar a seguir" ----------
+   Armado: contorno a "respirar" devagar. Nos últimos 15 s (imminent): respira mais
+   depressa, em laranja, e uma barra no topo do pad enche até ao arranque. */
+.pad.armed { outline: 2px solid rgba(255,255,255,.75); outline-offset: -2px; animation: arm-breathe 2.2s ease-in-out infinite; }
+.pad.armed.imminent { outline-color: var(--orange); animation: arm-breathe-fast .8s ease-in-out infinite; }
+@keyframes arm-breathe { 0%, 100% { outline-color: rgba(255,255,255,.15); } 50% { outline-color: rgba(255,255,255,.8); } }
+@keyframes arm-breathe-fast {
+  0%, 100% { outline-color: rgba(255,159,10,.35); box-shadow: 0 0 0 rgba(255,159,10,0); }
+  50% { outline-color: rgba(255,159,10,1); box-shadow: 0 0 18px rgba(255,159,10,.55); }
+}
+.arm-tag {
+  font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 6px;
+  background: rgba(255,255,255,.9); color: #1b1b1f; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pad.armed.imminent .arm-tag { background: var(--orange); color: #2b1a00; }
+.arm-bar { position: absolute; z-index: 2; left: 0; right: 0; top: 0; height: 5px; background: rgba(0,0,0,.25); overflow: hidden; }
+.arm-fill { height: 100%; width: 0; background: var(--orange); transition: width .25s linear; }
