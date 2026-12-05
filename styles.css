@@ -891,3 +891,20 @@ main { overflow-x: hidden; }
 .pad .pad-top { display: block; }
 .pad .pad-top .pad-num { float: left; margin: 0 6px 0 0; position: relative; top: 1px; }
 .pad .pad-name.clamped { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---------- Luz ao ritmo da música (opção no ⋯) ----------
+   --pulse (0…1) vem do som que está a sair: a luz que roda e o halo à volta do pad
+   ficam mais fortes nos momentos intensos. */
+.pad.playing { --glow-rgb: 48,209,88; }
+.pad.playing.fading { --glow-rgb: 255,159,10; }
+.pad.playing.preparing { --glow-rgb: 255,69,58; }
+.pulse-on .pad.playing:not(.paused):not(.preparing) {
+  box-shadow: 0 0 calc(8px + var(--pulse, 0) * 34px) rgba(var(--glow-rgb), calc(.18 + var(--pulse, 0) * .62));
+}
+.pulse-on .pad.playing:not(.paused):not(.preparing)::before { opacity: calc(.4 + var(--pulse, 0) * .6); }
+
+/* ---------- Deslize entre setlists que segue o dedo (como no ecrã principal do iPad) ---------- */
+.swipe-deck { position: fixed; overflow: hidden; pointer-events: none; z-index: 5; }
+.swipe-track { position: absolute; inset: 0; will-change: transform; }
+.swipe-panel { position: absolute; top: 0; bottom: 0; overflow: hidden; }
+main.swiping > * { visibility: hidden; }

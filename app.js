@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 60;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.0.4';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
+const APP_VERSION = 61;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.5';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -31,7 +31,7 @@ const CROWD_RAMP = 0.5;       // transição normal ↔ Público, em segundos   
 
 // ---------- Estado ----------
 
-const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSizeIdx: 3, played: [] };
+const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSizeIdx: 3, played: [], pulseLight: false };
 // Tamanho dos pads: 3 passos mais pequenos (até 50%), o normal (1) e 4 maiores (até ao dobro).
 const PAD_SIZES = [0.5, 0.67, 0.83, 1, 1.25, 1.5, 1.75, 2];
 const PAD_SIZE_NORMAL = 3;
@@ -131,6 +131,7 @@ async function loadLibrary() {
     state.pads = data.pads || [];
     state.setlists = data.setlists || [];
     state.masterVolume = data.masterVolume ?? 1;
+    state.pulseLight = !!data.pulseLight;
     // versões anteriores guardavam "padSize" (0 = normal … 4 = dobro)
     state.padSizeIdx = data.padSizeIdx != null ? Number(data.padSizeIdx)
       : PAD_SIZE_NORMAL + (Number(data.padSize) || 0);
@@ -669,7 +670,11 @@ function unlockAudio(e) {
   try { audio.ctx = new Ctx({ latencyHint: 'playback' }); } catch { audio.ctx = new Ctx(); }
   audio.master = audio.ctx.createGain();
   audio.master.gain.value = state.masterVolume;
-  audio.master.connect(audio.ctx.destination);
+  // Medidor do som que sai (para a luz ao ritmo da música): não altera o som.
+  audio.analyser = audio.ctx.createAnalyser();
+  audio.analyser.fftSize = 1024;
+  audio.master.connect(audio.analyser);
+  audio.analyser.connect(audio.ctx.destination);
   audio.ctx.onstatechange = () => {
     if (!audio.ctx) return;
     if (audio.ctx.state !== 'running') audio.diag.interrupted++;
@@ -904,6 +909,7 @@ async function playPad(pad, sid = null, opts = {}) {
 
   voice.buffer = buf;
   voice.preparing = false;
+  startPulse();
   audio.diag.plays++;
   const origDur = buf.duration * speed;
   if (speed === 1 && Math.abs((pad.duration || 0) - origDur) > 0.02) { pad.duration = origDur; save(); }
@@ -1397,8 +1403,8 @@ function changePadSize(delta) {
  * O resultado fica em memória (nome + espaço disponível), para não medir sempre.
  */
 const fitCache = new Map();
-function fitNames() {
-  const names = document.querySelectorAll('#main .pad .pad-name');
+function fitNames(root = document.querySelector('#main')) {
+  const names = root ? root.querySelectorAll('.pad .pad-name') : [];
   if (!names.length) return;
   for (const el of names) { el.style.fontSize = ''; el.classList.remove('clamped'); el.style.webkitLineClamp = ''; }
   for (const el of names) {
@@ -1552,27 +1558,120 @@ function switchSetlist(dir) {
 }
 
 /**
- * Deslize horizontal com um dedo na zona dos pads. Tem de ser claramente horizontal
- * (pelo menos 70 px e o dobro do movimento vertical) e rápido (< 0,7 s) — assim não
- * se confunde com o scroll nem com toques. Desligado no modo Editar.
+ * Deslize horizontal na zona dos pads, como as páginas do ecrã principal do iPad:
+ * a setlist segue o dedo e a vizinha aparece colada ao lado. Ao largar, se passou de
+ * 1/3 do ecrã (ou foi um gesto rápido) completa a mudança, ao ritmo do dedo; senão volta.
+ * Nas pontas (primeira/última setlist) estica um pouco e volta, como o "elástico" do iOS.
+ * Só começa quando o movimento é claramente horizontal — o scroll vertical e os toques
+ * nos pads não são afetados. Desligado no modo Editar.
  */
-function setupSwipe(el) {
-  let sx = 0, sy = 0, t0 = 0, tracking = false;
-  el.addEventListener('touchstart', (e) => {
-    tracking = e.touches.length === 1 && !ui.reorder && !ui.dragging;
-    if (!tracking) return;
-    sx = e.touches[0].clientX; sy = e.touches[0].clientY; t0 = performance.now();
+function setupSwipe(main) {
+  let g = null; // gesto em curso
+
+  const build = () => {
+    const r = main.getBoundingClientRect();
+    const W = r.width;
+    const i = state.setlists.findIndex((x) => x.id === ui.view);
+    const prev = state.setlists[i - 1] || null, next = state.setlists[i + 1] || null;
+    const deck = document.createElement('div');
+    deck.className = 'swipe-deck';
+    Object.assign(deck.style, { left: r.left + 'px', top: r.top + 'px', width: W + 'px', height: r.height + 'px' });
+    const track = document.createElement('div');
+    track.className = 'swipe-track';
+    const panel = (x, html, nodes, scroll) => {
+      const p = document.createElement('div');
+      p.className = 'swipe-panel';
+      p.style.left = x + 'px';
+      p.style.width = W + 'px';
+      const inner = document.createElement('div');
+      inner.style.transform = `translateY(${-scroll}px)`;
+      if (nodes) for (const c of nodes) inner.appendChild(c.cloneNode(true));
+      else inner.innerHTML = html;
+      p.appendChild(inner);
+      track.appendChild(p);
+      return p;
+    };
+    panel(0, null, main.children, main.scrollTop);
+    const pPrev = prev ? panel(-W, setlistHTML(prev), null, 0) : null;
+    const pNext = next ? panel(W, setlistHTML(next), null, 0) : null;
+    deck.appendChild(track);
+    document.body.appendChild(deck);
+    if (pPrev) fitNames(pPrev);
+    if (pNext) fitNames(pNext);
+    main.classList.add('swiping'); // a grelha real fica escondida por baixo
+    return { deck, track, W, prev, next };
+  };
+
+  const setX = (x) => { g.x = x; g.view.track.style.transform = `translate3d(${x}px,0,0)`; };
+
+  const finish = (commit, dir) => {
+    const { view } = g;
+    const target = commit ? -dir * view.W : 0;
+    const dist = Math.abs(target - g.x);
+    // duração pela velocidade do dedo (mín. 0,18 s, máx. 0,42 s)
+    const speed = Math.max(Math.abs(g.vx), 0.9); // px/ms
+    const ms = commit ? clamp(dist / speed, 180, 420) : clamp(dist * 1.2, 160, 320);
+    const from = g.x;
+    g = null;
+    const anim = view.track.animate(
+      [{ transform: `translate3d(${from}px,0,0)` }, { transform: `translate3d(${target}px,0,0)` }],
+      { duration: ms, easing: 'cubic-bezier(.22,.8,.3,1)', fill: 'forwards' });
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      if (commit) {
+        ui.view = (dir > 0 ? view.next : view.prev).id;
+        render();
+        main.scrollTop = 0;
+        const tab = document.querySelector('#tabs .tab.active');
+        if (tab) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      main.classList.remove('swiping');
+      view.deck.remove();
+    };
+    anim.onfinish = end;
+    setTimeout(end, ms + 250);
+  };
+
+  main.addEventListener('touchstart', (e) => {
+    if (g && g.view) return;
+    if (e.touches.length !== 1 || ui.reorder || ui.dragging || document.querySelector('.swipe-deck')) { g = null; return; }
+    const t = e.touches[0];
+    g = { sx: t.clientX, sy: t.clientY, x: 0, vx: 0, lt: performance.now(), lx: t.clientX, mode: 'wait', view: null };
   }, { passive: true });
-  el.addEventListener('touchmove', (e) => { if (e.touches.length !== 1) tracking = false; }, { passive: true });
-  el.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
-  el.addEventListener('touchend', (e) => {
-    if (!tracking) return;
-    tracking = false;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || performance.now() - t0 > 700) return;
-    switchSetlist(dx < 0 ? 1 : -1); // dedo para a esquerda = setlist seguinte
+
+  main.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    if (e.touches.length !== 1) { if (g.view) finish(false, 0); g = null; return; }
+    const t = e.touches[0];
+    const dx = t.clientX - g.sx, dy = t.clientY - g.sy;
+    if (g.mode === 'wait') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.5) { g.mode = 'drag'; g.view = build(); }
+      else { g = null; return; } // é scroll vertical
+    }
+    // velocidade (média curta, px/ms)
+    const now = performance.now();
+    const dt = now - g.lt;
+    if (dt > 0) g.vx = g.vx * 0.6 + ((t.clientX - g.lx) / dt) * 0.4;
+    g.lt = now; g.lx = t.clientX;
+    // sem vizinha desse lado: "elástico" (resiste cada vez mais)
+    const edge = (dx > 0 && !g.view.prev) || (dx < 0 && !g.view.next);
+    setX(edge ? Math.sign(dx) * g.view.W * 0.18 * (1 - Math.exp(-Math.abs(dx) / (g.view.W * 0.4))) : dx);
   }, { passive: true });
+
+  const up = () => {
+    if (!g) return;
+    if (!g.view) { g = null; return; }
+    const dir = g.x < 0 ? 1 : -1; // dedo para a esquerda = seguinte
+    const has = dir > 0 ? g.view.next : g.view.prev;
+    const far = Math.abs(g.x) > g.view.W / 3;
+    const flick = Math.abs(g.vx) > 0.6 && Math.sign(-g.vx) === dir && Math.abs(g.x) > 40;
+    finish(!!has && (far || flick), dir);
+  };
+  main.addEventListener('touchend', up, { passive: true });
+  main.addEventListener('touchcancel', () => { if (g && g.view) finish(false, 0); g = null; }, { passive: true });
 }
 
 /**
@@ -1594,6 +1693,57 @@ function fmtTotal(sec) {
   const m = sec > 0 ? Math.max(1, Math.round(sec / 60)) : 0;
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+// ---------- Luz ao ritmo da música (opção no ⋯) ----------
+//
+// Mede a intensidade do som que está a sair (60×/s) e passa-a ao pad que está a tocar
+// como --pulse (0…1): a luz que roda e o halo ficam mais fortes nos momentos intensos
+// e mais suaves nas partes calmas. A medida adapta-se a cada música (músicas mais baixas
+// também pulsam). Só corre com a opção ligada e uma música a tocar.
+
+const pulse = { raf: 0, fast: 0, slow: 0, peak: 0.05, shown: -1, el: null, buf: null };
+
+function applyPulseSetting() {
+  document.body.classList.toggle('pulse-on', !!state.pulseLight);
+  if (state.pulseLight) startPulse();
+}
+
+function startPulse() {
+  if (pulse.raf || !state.pulseLight) return;
+  const frame = () => {
+    pulse.raf = 0;
+    const v = currentVoice();
+    if (!state.pulseLight || !v || !audio.analyser) {
+      if (pulse.el) pulse.el.style.removeProperty('--pulse');
+      pulse.el = null; pulse.shown = -1;
+      return; // pára; volta a arrancar quando outra música tocar
+    }
+    let level = 0;
+    if (!v.paused && !v.preparing) {
+      const an = audio.analyser;
+      if (!pulse.buf || pulse.buf.length !== an.fftSize) pulse.buf = new Float32Array(an.fftSize);
+      an.getFloatTimeDomainData(pulse.buf);
+      let sum = 0;
+      for (let i = 0; i < pulse.buf.length; i++) sum += pulse.buf[i] * pulse.buf[i];
+      const rms = Math.sqrt(sum / pulse.buf.length);
+      // envolventes: rápida (sobe logo, desce depressa) e lenta (média da música)
+      pulse.fast = rms > pulse.fast ? pulse.fast + (rms - pulse.fast) * 0.6 : pulse.fast * 0.86;
+      pulse.slow += (rms - pulse.slow) * 0.02;
+      pulse.peak = Math.max(pulse.fast, pulse.peak * 0.9985, 0.02);
+      const loud = pulse.fast / pulse.peak;                                   // forte/fraco na música
+      const hit = clamp((pulse.fast / (pulse.slow + 1e-4) - 1) * 1.5, 0, 1);  // "batidas"
+      level = clamp(loud * 0.65 + hit * 0.35, 0, 1);
+    }
+    let el = pulse.el;
+    if (!el || !el.isConnected) { el = pulse.el = document.querySelector('#main .pad.playing'); pulse.shown = -1; }
+    if (el && Math.abs(level - pulse.shown) > 0.015) {
+      el.style.setProperty('--pulse', level.toFixed(3));
+      pulse.shown = level;
+    }
+    pulse.raf = requestAnimationFrame(frame);
+  };
+  pulse.raf = requestAnimationFrame(frame);
 }
 
 /** Relógio da barra de baixo (hora atual, atualiza a cada segundo). */
@@ -1692,8 +1842,13 @@ const setlistBusy = (sid) => !!currentVoice() && currentVoice().sid === sid;
 
 function renderSetlist(s) {
   if (!s) return;
+  $('#main').innerHTML = setlistHTML(s);
+}
+
+/** O conteúdo da zona dos pads para uma setlist (também usado para a vizinha ao deslizar). */
+function setlistHTML(s) {
   const dis = setlistBusy(s.id) ? 'disabled title="Não disponível enquanto está a tocar uma música desta setlist"' : '';
-  $('#main').innerHTML = `
+  return `
     <div class="grid">
       ${s.items.map((item, i) => tileHTML(item, i, s)).join('')}
       <label class="pad-add" for="file-input" role="button" title="Importar música(s) para esta setlist" aria-label="Importar música">
@@ -2252,6 +2407,8 @@ async function openMenu() {
   } catch {}
   showSheet(info, [
     { label: `Verificar atualizações (tens a v${APP_LABEL})`, fn: () => checkForUpdate(true) },
+    { label: `Luz ao ritmo da música: ${state.pulseLight ? 'ligada — desligar' : 'desligada — ligar'}`,
+      fn: () => { state.pulseLight = !state.pulseLight; save(); applyPulseSetting(); toast(`Luz ao ritmo da música ${state.pulseLight ? 'ligada' : 'desligada'}.`); } },
     { label: 'Pôr todos os pads na cor padrão', fn: () => { state.pads.forEach((p) => { p.color = DEFAULT_COLOR; }); save(); render(); } },
     { label: 'Limpar marcas “Played” (todas as setlists)', fn: () => { state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.'); } },
   ], `Palco v${APP_LABEL} · Designed and Developed by ${AUTHOR}`);
@@ -2268,6 +2425,7 @@ function wire() {
   }
 
   setupClock();
+  applyPulseSetting();
 
   // Deslize horizontal na zona dos pads: setlist anterior / seguinte
   setupSwipe($('#main'));
