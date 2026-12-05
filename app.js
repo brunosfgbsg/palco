@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 59;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.0.3';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
+const APP_VERSION = 60;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.4';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1618,12 +1618,21 @@ function setupClock() {
 function goToPlaying() {
   const v = currentVoice();
   if (!v) return;
-  if (v.sid && v.sid !== ui.view) { ui.view = v.sid; render(); }
+  let wait = 0;
+  if (v.sid && v.sid !== ui.view && setlistById(v.sid)) {
+    // Mesma transição de página que ao mudar de setlist à mão
+    const from = state.setlists.findIndex((x) => x.id === ui.view);
+    const to = state.setlists.findIndex((x) => x.id === v.sid);
+    showSetlist(v.sid, to > from ? 1 : -1);
+    wait = 300;
+  }
   const tile = document.querySelector('.grid .pad.playing');
   if (!tile) return;
   tile.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  tile.classList.add('flash');
-  setTimeout(() => tile.classList.remove('flash'), 900);
+  setTimeout(() => {
+    tile.classList.add('flash');      // o destaque vem depois de a página entrar
+    setTimeout(() => tile.classList.remove('flash'), 900);
+  }, wait);
 }
 
 function playingItemId(v) {
