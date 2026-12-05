@@ -435,7 +435,7 @@ body.reordering .row-play { visibility: hidden; }
 #t-pause.on { background: #e5c33b; border-color: #e5c33b; color: #2b2200; }
 #t-fade.on { background: var(--orange); border-color: var(--orange); color: #2b1a00; }
 
-.timeline { flex: 1 1 300px; min-width: 0; display: flex; align-items: flex-end; gap: 14px; }
+.timeline { flex: 1 1 160px; min-width: 0; display: flex; align-items: flex-end; gap: 14px; }
 .tl-wrap { position: relative; flex: 1; padding-top: 24px; }
 .tl-elapsed {
   position: absolute;
@@ -952,3 +952,11 @@ main.swiping > * { visibility: hidden; }
 .pad.armed.imminent .arm-tag { background: var(--orange); color: #2b1a00; }
 .arm-bar { position: absolute; z-index: 2; left: 0; right: 0; top: 0; height: 5px; background: rgba(0,0,0,.25); overflow: hidden; }
 .arm-fill { height: 100%; width: 0; background: var(--orange); transition: width .25s linear; }
+
+/* Ecrãs médios (iPhone na horizontal, janelas estreitas): tudo numa linha — botões,
+   timeline e relógio — com relógio e botões um pouco mais compactos */
+@media (min-width: 601px) and (max-width: 1000px) {
+  .transport { gap: 10px 14px; }
+  .tbtns { min-width: 200px; }
+  .clock { font-size: 34px; padding-left: 8px; }
+}

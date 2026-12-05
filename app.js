@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 64;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.0.8';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
+const APP_VERSION = 65;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.0.9';     // versão visível: v1.0 = primeira para uso ao vivo; depois v1.0.1, v1.0.2, v1.0.3…
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1830,7 +1830,7 @@ function tileHTML(item, index, s) {
           ${p.startTime > 0 ? '<span title="Ponto de início">⇥</span>' : ''}
           ${speed !== 1 ? `<span class="fx-tag" title="Velocidade">${Math.round(speed * 100)}%</span>` : ''}
           ${pitch !== 0 ? `<span class="fx-tag" title="Tom">${pitch > 0 ? '♯+' + pitch : '♭' + pitch}</span>` : ''}
-          ${p.autoPlay ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.autoGap ? ' ' + p.autoGap + 's' : ''}</span>` : ''}
+          ${p.autoPlay && !armed ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.autoGap ? ' ' + p.autoGap + 's' : ''}</span>` : ''}
           ${armed ? '<span class="arm-tag" data-armtag>a seguir</span>' : ''}
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
