@@ -1000,3 +1000,11 @@ main.swiping > * { visibility: hidden; }
 .help-k { font-weight: 700; }
 .help-v { color: #d0d0d8; }
 @media (max-width: 600px) { .help-row { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Ações das Definições: uma por linha, no mesmo estilo das opções (texto à esquerda, botão à direita) */
+.settings .set-actions { display: flex; flex-direction: column; gap: 8px; }
+.set-row {
+  display: flex; align-items: center; gap: 14px; justify-content: space-between;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #1f1f26;
+}
+.set-row .btn { flex: none; min-width: 92px; }

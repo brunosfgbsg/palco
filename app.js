@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 73;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.6';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 74;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.1.7';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2510,9 +2510,18 @@ async function openMenu() {
 
         <div class="set-section">Ações</div>
         <div class="set-actions">
-          <button type="button" class="btn" data-set="update">Verificar atualizações</button>
-          <button type="button" class="btn" data-set="color">Pôr todos os pads na cor padrão</button>
-          <button type="button" class="btn" data-set="played">Limpar marcas “Played” (todas as setlists)</button>
+          <div class="set-row">
+            <span class="set-text"><strong>Verificar atualizações</strong><small>Tens a v${esc(APP_LABEL)}.</small></span>
+            <button type="button" class="btn" data-set="update">Verificar</button>
+          </div>
+          <div class="set-row">
+            <span class="set-text"><strong>Cor padrão em todos os pads</strong><small>Todos os pads, de todas as setlists, ficam na cor padrão.</small></span>
+            <button type="button" class="btn" data-set="color">Aplicar</button>
+          </div>
+          <div class="set-row">
+            <span class="set-text"><strong>Limpar marcas “Played”</strong><small>Em todas as setlists.</small></span>
+            <button type="button" class="btn" data-set="played">Limpar</button>
+          </div>
         </div>
 
         <div class="set-section">Informação</div>
