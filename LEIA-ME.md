@@ -61,7 +61,7 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   do cursor vês o tempo decorrido e no fim da barra o tempo que falta. À direita, em grande, a **hora atual**, com segundos (no iPhone fica ao lado dos botões).
 - **Auto-play** é uma opção de cada pad (no editor, desligada por omissão): se ativa, o pad arranca sozinho quando a
   música anterior da setlist termina — sozinha ou com fade-out (◣ ou toque no pad) — após o intervalo escolhido
-  (padrão 1 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO”. Quando é o próximo e vai mesmo arrancar sozinho, o contorno “respira” devagar
+  (padrão 1 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO”. Quando é o próximo e vai mesmo arrancar sozinho, o pad inteiro brilha e “respira” devagar
   (“a seguir”); nos últimos 15 s respira mais depressa, em laranja, mostra “arranca em N s” e uma barra no topo enche
   até ao arranque (inclui o intervalo e um fade-out em curso).
 - **Toque longo** num pad (ou clique direito no Mac): editor, num só ecrã (sem scroll).

@@ -937,7 +937,10 @@ main.swiping > * { visibility: hidden; }
    depressa, em laranja, e uma barra no topo do pad enche até ao arranque. */
 .pad.armed { outline: 2px solid rgba(255,255,255,.75); outline-offset: -2px; animation: arm-breathe 2.2s ease-in-out infinite; }
 .pad.armed.imminent { outline-color: var(--orange); animation: arm-breathe-fast .8s ease-in-out infinite; }
-@keyframes arm-breathe { 0%, 100% { outline-color: rgba(255,255,255,.15); } 50% { outline-color: rgba(255,255,255,.8); } }
+@keyframes arm-breathe {
+  0%, 100% { outline-color: rgba(255,255,255,.25); box-shadow: 0 0 0 rgba(255,255,255,0), inset 0 0 0 rgba(255,255,255,0); filter: brightness(1); }
+  50% { outline-color: rgba(255,255,255,.9); box-shadow: 0 0 22px rgba(255,255,255,.35), inset 0 0 28px rgba(255,255,255,.25); filter: brightness(1.18); }
+}
 @keyframes arm-breathe-fast {
   0%, 100% { outline-color: rgba(255,159,10,.35); box-shadow: 0 0 0 rgba(255,159,10,0); }
   50% { outline-color: rgba(255,159,10,1); box-shadow: 0 0 18px rgba(255,159,10,.55); }
