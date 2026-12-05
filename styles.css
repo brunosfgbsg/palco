@@ -960,3 +960,11 @@ main.swiping > * { visibility: hidden; }
   .tbtns { min-width: 200px; }
   .clock { font-size: 34px; padding-left: 8px; }
 }
+
+/* Relógio maior sem a barra crescer: os algarismos ocupam quase toda a altura dos botões
+   (as letras têm espaço vazio por cima e por baixo, que aqui se corta) */
+.clock { font-size: 66px; line-height: 56px; height: 56px; align-items: center; padding-top: 0; overflow: visible; }
+.clock { display: block; white-space: nowrap; }   /* texto em linha: segundos alinhados pela base */
+.clock .ss { font-size: .62em; margin-left: 1px; }
+@media (min-width: 601px) and (max-width: 1000px) { .transport .clock { font-size: 46px; } }
+@media (max-width: 600px) { .transport .clock { font-size: 44px; } }
