@@ -968,3 +968,6 @@ main.swiping > * { visibility: hidden; }
 .clock .ss { font-size: .62em; margin-left: 1px; }
 @media (min-width: 601px) and (max-width: 1000px) { .transport .clock { font-size: 46px; } }
 @media (max-width: 600px) { .transport .clock { font-size: 44px; } }
+/* Relógio menos intenso (branco suavizado; segundos ainda um pouco mais discretos) */
+.clock { color: rgba(235,235,245,.72); }
+.clock .ss { color: rgba(235,235,245,.55); }
