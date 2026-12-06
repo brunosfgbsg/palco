@@ -10,15 +10,15 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 75;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.8';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 76;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.1.9';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
   blue: '#0090ff', indigo: '#3e63dd', purple: '#8e4ec6', pink: '#d6409f', gray: '#6f6e77',
 };
 const COLOR_KEYS = Object.keys(COLORS);
-const POOL_SIZE = 2;          // saídas de som: a que toca + uma de reserva (retomar, auto-play)
+const POOL_SIZE = 3;          // saídas de som: a que toca, a que sai num cross-fade e uma de reserva
 const BUFFER_CACHE_MAX = 3;   // músicas descodificadas em memória (a que toca + as 2 seguintes)
 const DEFAULT_COLOR = 'blue'; // cor de todos os pads novos
 const DEFAULT_FADE = 5;       // fade-out padrão (segundos)
@@ -27,7 +27,8 @@ const LONG_PRESS_MS = 500;
 const AUTHOR = 'Bruno S. Gonçalves';
 const DOUBLE_TAP_MS = 700;
 const CROWD_DEFAULT = 0.25;   // modo Público: volume (fração do volume do pad), por omissão 25%
-const CROWD_RAMP = 0.5;       // transição normal ↔ Público, em segundos    // 2.º toque no mesmo pad (ou no ◣) dentro deste tempo é ignorado
+const CROWD_RAMP = 0.5;       // transição normal ↔ Público, em segundos
+const DEFAULT_XFADE = 4;      // cross-fade: duração por omissão (s)    // 2.º toque no mesmo pad (ou no ◣) dentro deste tempo é ignorado
 
 // ---------- Estado ----------
 
@@ -157,6 +158,7 @@ function normalize() {
     if (p.pitch == null) p.pitch = 0;
     if (p.autoPlay == null) p.autoPlay = false;
     if (p.autoGap == null) p.autoGap = DEFAULT_GAP; // intervalo padrão do auto-play
+    if (p.xfadeTime == null) p.xfadeTime = DEFAULT_XFADE;
   }
   if (!state.setlists.length) state.setlists.push(makeSetlist('Setlist 1'));
   const padIds = new Set(state.pads.map((p) => p.id));
@@ -201,7 +203,7 @@ function makePad(name, fileId, duration, sourceName = '', fileSize = 0) {
     id: uid(), name, fileId, duration, sourceName, fileSize,
     color: DEFAULT_COLOR,
     volume: 1, startTime: 0, loop: false, fadeIn: 0, fadeOut: DEFAULT_FADE,
-    speed: 1, pitch: 0, autoPlay: false, autoGap: DEFAULT_GAP, crowdVolume: CROWD_DEFAULT,
+    speed: 1, pitch: 0, autoPlay: false, autoGap: DEFAULT_GAP, crowdVolume: CROWD_DEFAULT, crossfade: false, xfadeTime: DEFAULT_XFADE,
   };
 }
 
@@ -854,8 +856,14 @@ function applyPitch(v) {
  */
 async function playPad(pad, sid = null, opts = {}) {
   unlockAudio();
-  // Só um pad de cada vez: o que estiver a tocar (ou em fade) termina já.
-  for (const v of [...audio.voices.values()]) hardStop(v);
+  // Só um pad de cada vez: o que estiver a tocar (ou em fade) termina já — exceto num
+  // cross-fade, em que a música atual continua até a nova estar pronta e depois sai suavemente.
+  const xf = opts.crossfade > 0 ? opts.crossfade : 0;
+  const outgoing = [];
+  for (const v of [...audio.voices.values()]) {
+    if (xf && v.padId !== pad.id && v.src && !v.paused && !v.preparing && !v.xfadeOut) outgoing.push(v);
+    else hardStop(v);
+  }
   if (!audio.ctx) { toast('Toca outra vez para ativar o som.'); return; }
 
   const speed = speedOf(pad);
@@ -904,7 +912,7 @@ async function playPad(pad, sid = null, opts = {}) {
         hardStop(voice);
         toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
       }
-      return;
+      return; // num cross-fade, a música que estava a tocar continua
     }
     clearTimeout(tm);
     if (!stillCurrent()) return;
@@ -918,7 +926,10 @@ async function playPad(pad, sid = null, opts = {}) {
   const origDur = buf.duration * speed;
   if (speed === 1 && Math.abs((pad.duration || 0) - origDur) > 0.02) { pad.duration = origDur; save(); }
   voice.startTime = Math.min(voice.startTime, Math.max(0, origDur - 0.1));
+  // Cross-fade: salta o silêncio do início da música nova
+  if (xf && opts.from == null) voice.seekTo = Math.max(voice.seekTo, audibleBounds(buf).start * speed - 0.05);
   if (voice.seekTo >= origDur - 0.05) voice.seekTo = voice.loop ? voice.startTime : Math.max(0, origDur - 0.05);
+  const xfLive = xf ? outgoing.filter((o) => audio.voices.get(o.padId) === o && o.src && !o.paused) : [];
   try {
     if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
     applyPitch(voice, pad);
@@ -926,7 +937,12 @@ async function playPad(pad, sid = null, opts = {}) {
     setGain(g, 0);
     startSource(voice, voice.seekTo);
     voice.started = true;
-    if (opts.quickIn) {
+    if (xfLive.length) {
+      // Cross-fade de potência constante: a nova entra com seno, a anterior sai com cosseno
+      equalPower(g, 0, targetVolume(voice, pad), xf, 'in');
+      voice.fadeUntil = audio.ctx.currentTime + xf;
+      for (const o of xfLive) xfadeOut(o, xf);
+    } else if (opts.quickIn) {
       quickRamp(g, targetVolume(voice, pad), 0.08);
     } else if (pad.fadeIn > 0) {
       ramp(g, targetVolume(voice, pad), pad.fadeIn);
@@ -939,6 +955,97 @@ async function playPad(pad, sid = null, opts = {}) {
     toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
   }
   render();
+}
+
+/**
+ * Curva de potência constante: entrada = sen(t·π/2), saída = cos(t·π/2). A meio do
+ * cross-fade cada música está a ~71% — a soma das duas mantém a mesma energia (sem "buraco").
+ */
+function equalPower(param, from, to, secs, dir) {
+  const n = 128;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const k = dir === 'in' ? Math.sin(t * Math.PI / 2) : Math.cos(t * Math.PI / 2);
+    curve[i] = dir === 'in' ? from + (to - from) * k : to + (from - to) * k;
+  }
+  try {
+    param.cancelScheduledValues(0);
+    param.setValueCurveAtTime(curve, audio.ctx.currentTime, Math.max(0.05, secs));
+  } catch { ramp(param, to, secs); }
+}
+
+/** A música que sai num cross-fade: desce em potência constante e termina no fim. */
+function xfadeOut(v, secs) {
+  clearTimeout(v.stopTimer);
+  v.stopping = true;
+  v.xfadeOut = true;
+  const g = v.slot.gain.gain;
+  equalPower(g, g.value, 0, secs, 'out');
+  v.stopTimer = setTimeout(() => hardStop(v), secs * 1000 + 120);
+}
+
+/**
+ * Onde a música "soa" de facto (sem o silêncio do início e do fim), em segundos da versão
+ * em memória. Calculado uma vez por música (~-50 dB de limiar).
+ */
+const boundsCache = new WeakMap();
+function audibleBounds(buf) {
+  let b = boundsCache.get(buf);
+  if (b) return b;
+  const TH = 0.003, step = 16, n = buf.length;
+  const chs = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+  const loud = (i) => chs.some((ch) => Math.abs(ch[i]) > TH);
+  let s = 0, e = n - 1;
+  while (s < n && !loud(s)) s += step;
+  while (e > s && !loud(e)) e -= step;
+  b = { start: Math.min(s, n) / buf.sampleRate, end: Math.max(e, 0) / buf.sampleRate };
+  if (b.end <= b.start) b = { start: 0, end: buf.duration };
+  boundsCache.set(buf, b);
+  return b;
+}
+
+/** Cross-fade a usar quando um pad entra: o dele, se tiver a opção ligada; senão o padrão. */
+const xfadeSecsOf = (pad) => clamp(Number(pad && pad.xfadeTime) || DEFAULT_XFADE, 0.5, 20);
+
+/**
+ * Botão ⤨ da barra de baixo: cross-fade já para o próximo da setlist.
+ */
+function crossfadeNow() {
+  const v = currentVoice();
+  if (!v || v.preparing || v.xfadeOut) { go(ui.view); return; }
+  const sid = (ui.current && ui.current.setlistId) || v.sid || ui.view;
+  const s = setlistById(sid);
+  const idx = nextIndex(sid);
+  const item = s && s.items[idx];
+  const pad = item && padById(item.padId);
+  if (!pad) { toast('Não há próxima música nesta setlist.'); return; }
+  if (v.paused) { playItem(sid, idx); return; }
+  playItem(sid, idx, { crossfade: xfadeSecsOf(pad) });
+}
+
+/**
+ * Auto-play com cross-fade: o pad seguinte entra antes do fim da música atual (o fim real,
+ * sem o silêncio final), com a duração de cross-fade dele. Verificado 4×/s.
+ */
+function checkAutoXfade() {
+  const v = currentVoice();
+  if (!v || v.paused || v.stopping || v.preparing || v.loop || v.autoXf || !v.buffer || !audio.ctx) return;
+  const cur = ui.current;
+  if (!cur || cur.padId !== v.padId) return;
+  const s = setlistById(cur.setlistId);
+  const idx = nextIndex(cur.setlistId);
+  const item = s && s.items[idx];
+  const next = item && padById(item.padId);
+  if (!next || !next.autoPlay || !next.crossfade) return;
+  const xf = xfadeSecsOf(next);
+  const end = audibleBounds(v.buffer).end * v.rate;
+  const remaining = (end - voicePos(v)) / voiceRate(v);
+  if (remaining <= xf + 0.05) {
+    v.autoXf = true;
+    playItem(cur.setlistId, idx, { crossfade: clamp(remaining, 0.3, xf) });
+  }
 }
 
 /** Arranca a música em memória na posição `from` (em segundos da música original). */
@@ -1051,7 +1158,7 @@ function stopPad(padId, fade, escalate = true) {
  * suavemente, até ao que estava antes do fade, e a música continua.
  */
 function revertFade(v) {
-  if (!v || !v.stopping || !audio.ctx || audio.voices.get(v.padId) !== v) return;
+  if (!v || v.xfadeOut || !v.stopping || !audio.ctx || audio.voices.get(v.padId) !== v) return;
   clearTimeout(v.stopTimer);
   v.stopTimer = null;
   v.stopping = false;
@@ -1103,7 +1210,11 @@ function hardStop(v, opts = {}) {
   render();
 }
 
-const currentVoice = () => [...audio.voices.values()][0] || null;
+/** A música "atual": a mais recente que não está a sair num cross-fade. */
+const currentVoice = () => {
+  const vs = [...audio.voices.values()];
+  return vs.filter((v) => !v.xfadeOut).sort((x, y) => y.startedAt - x.startedAt)[0] || vs[0] || null;
+};
 
 /** Volume do modo Público deste pad (fração do volume normal). */
 const crowdLevel = (pad) => clamp(pad && pad.crowdVolume != null ? Number(pad.crowdVolume) : CROWD_DEFAULT, 0, 1);
@@ -1156,6 +1267,8 @@ const voicePos = (v) => (v.paused && v.pausedAt != null ? v.pausedAt : bufPos(v)
  * Só pausa — se já está em pausa, em fade-out ou a preparar, não faz nada.
  */
 function pauseVoice(v) {
+  // Pausa a meio de um cross-fade: a música que estava a sair termina já
+  for (const o of [...audio.voices.values()]) if (o.xfadeOut && o !== v) hardStop(o);
   if (!v || v.paused || v.stopping || v.resuming || v.preparing) return;
   v.paused = true;
   v.pausedAt = voicePos(v);
@@ -1285,7 +1398,7 @@ function go(sid) {
   playItem(sid, i);
 }
 
-function playItem(sid, index) {
+function playItem(sid, index, opts = {}) {
   const s = setlistById(sid);
   if (!s || index < 0 || index >= s.items.length) return;
   unlockAudio();
@@ -1295,7 +1408,7 @@ function playItem(sid, index) {
   const pad = padById(item.padId);
   if (!pad) { render(); return; }
   ui.current = { setlistId: sid, itemId: item.id, padId: pad.id };
-  playPad(pad, sid);
+  playPad(pad, sid, opts);
   render();
 }
 
@@ -1463,6 +1576,7 @@ function render() {
   $('#t-play').classList.toggle('on', !!cv && !cv.paused && !cv.stopping);
   $('#t-pause').classList.toggle('on', !!cv && !!cv.paused);
   $('#t-fade').classList.toggle('on', !!cv && !!cv.stopping);
+  $('#t-xfade').classList.toggle('on', [...audio.voices.values()].some((x) => x.xfadeOut));
   renderTabs();
   renderSetlist(currentSetlist());
   fitNames();
@@ -1834,7 +1948,8 @@ function tileHTML(item, index, s) {
           ${p.startTime > 0 ? '<span title="Ponto de início">⇥</span>' : ''}
           ${speed !== 1 ? `<span class="fx-tag" title="Velocidade">${Math.round(speed * 100)}%</span>` : ''}
           ${pitch !== 0 ? `<span class="fx-tag" title="Tom">${pitch > 0 ? '♯+' + pitch : '♭' + pitch}</span>` : ''}
-          ${p.autoPlay && !armed ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.autoGap ? ' ' + p.autoGap + 's' : ''}</span>` : ''}
+          ${p.autoPlay && !armed ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.crossfade ? '' : (p.autoGap ? ' ' + p.autoGap + 's' : '')}</span>` : ''}
+          ${p.crossfade && !armed ? `<span class="auto-tag xf-tag" title="Entra com cross-fade de ${xfadeSecsOf(p)} s">⤨ ${xfadeSecsOf(p)}s</span>` : ''}
           ${armed ? '<span class="arm-tag" data-armtag>a seguir</span>' : ''}
           <span class="fade-tag">fade…</span>
           ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
@@ -1951,6 +2066,7 @@ function tick() {
     document.querySelectorAll(`[data-time="${padId}"]`).forEach((e) => { e.textContent = timeText; });
     document.querySelectorAll(`[data-fill="${padId}"]`).forEach((e) => { e.style.width = width; });
   }
+  checkAutoXfade();
   updateTimeline();
   updateArmed();
   if (audio.voices.size || ui.countdownEnd) startTicker();
@@ -1969,6 +2085,10 @@ function secsToAutoStart(tile) {
   const gap = clamp(Number(nextPad.autoGap) || 0, 0, 60);
   if (v.stopping) return Math.max(0, v.fadeStart + v.fadeDur - audio.ctx.currentTime) + gap;
   if (v.loop) return null;
+  if (nextPad.crossfade && v.buffer) {   // entra antes do fim (cross-fade)
+    const end = audibleBounds(v.buffer).end * v.rate;
+    return Math.max(0, (end - voicePos(v)) / voiceRate(v) - xfadeSecsOf(nextPad));
+  }
   return Math.max(0, realDuration(v, pad) - voicePos(v)) / voiceRate(v) + gap;
 }
 
@@ -2266,6 +2386,11 @@ function openEditor(padId, ctx) {
             <input type="checkbox" name="autoPlay" ${pad.autoPlay ? 'checked' : ''}> Arrancar sozinho</label>
           <span class="inline grow"><span class="lbl">Intervalo</span>${range('autoGap', 0, 30, 1, pad.autoGap || 0)}</span>
         </div>
+        <div class="field auto-row">
+          <label class="inline" title="Este pad entra por cima da música que está a tocar, com cross-fade (potência constante). Com “Arrancar sozinho”, entra antes do fim da anterior.">
+            <input type="checkbox" name="crossfade" ${pad.crossfade ? 'checked' : ''}> Cross-fade</label>
+          <span class="inline grow"><span class="lbl">Duração</span>${range('xfadeTime', 1, 12, 0.5, xfadeSecsOf(pad))}</span>
+        </div>
         <label class="field"><span>Início</span>${range('startTime', 0, maxStart, 0.1, pad.startTime)}</label>
         <div class="field"><span></span><div class="inline">
           <button type="button" class="btn sm" data-ed="usepos">Usar posição atual</button>
@@ -2301,7 +2426,9 @@ function openEditor(padId, ctx) {
     d.querySelector('[data-out="fadeIn"]').textContent = Number(pad.fadeIn).toFixed(1) + ' s';
     d.querySelector('[data-out="fadeOut"]').textContent = Number(pad.fadeOut).toFixed(1) + ' s';
     d.querySelector('[data-out="autoGap"]').textContent = (pad.autoGap || 0) + ' s';
-    d.querySelector('[name="autoGap"]').disabled = !pad.autoPlay;
+    d.querySelector('[name="autoGap"]').disabled = !pad.autoPlay || !!pad.crossfade; // com cross-fade não há intervalo
+    d.querySelector('[data-out="xfadeTime"]').textContent = xfadeSecsOf(pad) + ' s';
+    d.querySelector('[name="xfadeTime"]').disabled = !pad.crossfade;
     syncLock();
   };
   const live = () => audio.voices.get(pad.id);
@@ -2349,6 +2476,8 @@ function openEditor(padId, ctx) {
       case 'fadeIn': pad.fadeIn = Number(t.value); break;
       case 'autoPlay': pad.autoPlay = t.checked; break;
       case 'autoGap': pad.autoGap = Number(t.value); break;
+      case 'crossfade': pad.crossfade = t.checked; break;
+      case 'xfadeTime': pad.xfadeTime = Number(t.value); break;
       case 'crowdVolume': pad.crowdVolume = Number(t.value) / 100; updateLiveVolume(pad); break;
       case 'fadeOut': pad.fadeOut = Number(t.value); break;
       default: return;
@@ -2450,6 +2579,7 @@ function helpHTML() {
       ['Toque durante o fade-out', 'Reverte o fade: o volume volta ao que estava e a música continua.'],
       ['Toque num pad âmbar', 'A mesma música está a tocar noutra setlist: vai até ela.'],
       ['Toque longo', 'Abre o editor do pad (nome, cor, volume, Público, velocidade, tom, auto-play, início, fades…).'],
+      ['Pad com cross-fade', 'Opção no editor (com duração). Ao tocá-lo com outra música a tocar, entra por cima dela com cross-fade em vez de a cortar. Com “Arrancar sozinho”, entra antes do fim da anterior (ignora o silêncio final).'],
       ['Velocidade e tom', 'Mudam-se no editor com o pad parado; a versão nova é calculada antes de tocar, com alta qualidade.'],
       ['Duplo toque sem querer', 'Dois toques em menos de 0,7 s contam como um só.'],
       ['Pad +', 'Importa músicas da app Ficheiros. No Mac também podes arrastar ficheiros para a zona dos pads.'],
@@ -2464,12 +2594,14 @@ function helpHTML() {
       ['Laranja + contagem', 'Arranca em N s; a barra no topo enche até ao arranque.'],
       ['▶ no número', 'É o próximo da setlist.'],
       ['PLAYED', 'Já tocou nesta sessão.'],
+      ['⤨ 4s', 'O pad entra com cross-fade (4 s).'],
     ]),
     sec('Barra de baixo', [
       ['▶', 'Retoma a pausa; se nada estiver a tocar, toca o próximo da setlist.'],
       ['⏸', 'Pausa. Retoma no mesmo ponto com ▶ ou com um toque no pad.'],
       ['■', 'Pára já. Não dispara o auto-play.'],
       ['◣', 'Fade-out. Outra vez durante o fade: corta logo.'],
+      ['◣◢ (laranja/verde)', 'Cross-fade já para a próxima música da setlist (potência constante): a atual desce enquanto a seguinte sobe. Duração: a do pad seguinte, se tiver cross-fade, senão 4 s.'],
       ['Barra de tempo', 'Arrasta para mudar a posição da música.'],
       ['Relógio', 'Hora atual.'],
     ]),
@@ -2640,6 +2772,12 @@ function wire() {
   $('#t-play').addEventListener('click', transportPlay);
   $('#t-pause').addEventListener('click', transportPause);
   $('#t-stop').addEventListener('click', stopAllNow);
+  $('#t-xfade').addEventListener('click', () => {
+    const now = performance.now();
+    if (now - (ui.lastXfTap || 0) < DOUBLE_TAP_MS) return; // duplo toque sem querer: só um
+    ui.lastXfTap = now;
+    crossfadeNow();
+  });
   $('#t-fade').addEventListener('click', () => {
     // ◣ duas vezes muito depressa cortaria a música: o 2.º toque só conta depois de 0,7 s.
     const now = performance.now();
@@ -2678,9 +2816,15 @@ function wire() {
       const v = audio.voices.get(pad.id);
       if (v && el.classList.contains('echo')) { goToPlaying(); return; } // "eco": ir ter com o pad que toca
       if (v && v.paused) resumeVoice(v);
+      else if (v && v.xfadeOut) return;             // a sair num cross-fade: não mexe
       else if (v && v.stopping) revertFade(v);      // toque durante o fade-out (◣): reverte-o
       else if (v && !v.preparing) toggleCrowd(v);   // modo Público ↔ volume normal (fade-out só no ◣)
-      else playItem(ui.view, Number(el.dataset.index));
+      else {
+        // Pad com cross-fade ligado: entra por cima da música atual em vez de a cortar
+        const cv = currentVoice();
+        const xf = pad.crossfade && cv && !cv.paused && !cv.preparing ? xfadeSecsOf(pad) : 0;
+        playItem(ui.view, Number(el.dataset.index), xf ? { crossfade: xf } : {});
+      }
     },
     (el) => openEditor(el.dataset.pad, { sid: ui.view, itemId: el.dataset.item }));
 

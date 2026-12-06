@@ -123,3 +123,12 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   auscultadores/colunas Bluetooth, sair da app ou bloquear o ecrã, falta de memória. Nestes casos a app marca o pad
   como “Pausa” e avisa: toca em **▶** (ou no pad) para continuar.
 - Para palco: modo de avião ou Não Incomodar, Acesso Guiado, iPad ligado à corrente, outras apps fechadas.
+
+## Cross-fade (v1.1.9)
+- **Botão ◣◢** (laranja/verde) na barra de baixo: cross-fade **já** para a próxima música da setlist, com curva de
+  potência constante (sem "buraco" de volume a meio). Duração: a do pad seguinte, se tiver cross-fade; senão 4 s.
+- **No editor do pad**: “Cross-fade” + duração (1–12 s), independente do “Arrancar sozinho”.
+  - Só cross-fade: ao tocares nesse pad com outra música a tocar, entra por cima dela em vez de a cortar.
+  - Cross-fade + Arrancar sozinho: entra sozinho antes do fim da música anterior (o fim real, sem o silêncio final),
+    com o intervalo substituído pelo cross-fade. A contagem “arranca em N s” já conta com isso.
+- A música nova começa sem o silêncio inicial do ficheiro. Pausa a meio de um cross-fade: a que estava a sair termina.
