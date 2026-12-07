@@ -1073,3 +1073,9 @@ main.swiping > * { visibility: hidden; }
 .sel-bar > span { flex: 1 1 260px; }
 .sel-bar.has { border-style: solid; border-color: rgba(48,209,88,.5); color: var(--text); background: rgba(48,209,88,.08); }
 .reordering .grid .pad.selected { outline: 3px solid var(--green); outline-offset: 0; box-shadow: 0 0 0 1px rgba(48,209,88,.4), 0 0 14px rgba(48,209,88,.35); }
+
+/* Seleção no modo Editar: no esquema amarelo/laranja do modo edição (verde = só o que está a tocar) */
+.sel-box.on { background: var(--orange); border-color: #fff; }
+.reordering .grid .pad.selected { outline: 3px solid var(--orange); outline-offset: 0; box-shadow: 0 0 0 1px rgba(255,159,10,.4), 0 0 14px rgba(255,159,10,.4); }
+.sel-bar.has { border-color: rgba(255,159,10,.6); background: rgba(255,159,10,.1); }
+.sel-bar .btn.sel-opts { background: var(--orange); border-color: var(--orange); color: #2b1a00; font-weight: 700; }

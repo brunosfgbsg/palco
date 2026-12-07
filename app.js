@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 82;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.5';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 83;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.6';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2250,7 +2250,8 @@ function setlistHTML(s) {
   const selBar = ui.reorder && s.items.length ? `
     <div class="sel-bar ${nSel ? 'has' : ''}">
       ${nSel
-        ? `<span><strong>${nSel}</strong> ${nSel === 1 ? 'pad selecionado' : 'pads selecionados'} · toca num deles para escolher o que fazer</span>
+        ? `<span><strong>${nSel}</strong> ${nSel === 1 ? 'pad selecionado' : 'pads selecionados'}</span>
+           <button class="btn small sel-opts" data-act="sel-opts">Opções…</button>
            <button class="btn small" data-act="sel-all">Todos</button>
            <button class="btn small" data-act="sel-clear">Limpar seleção</button>`
         : `<span>Toca no círculo de cada pad para selecionar vários e copiar, mover, mudar a cor ou retirar todos de uma vez.</span>
@@ -3013,7 +3014,7 @@ function helpHTML() {
       ['Separadores', 'Setlists, com nº de músicas e duração. A luz verde no separador mostra onde está a tocar.'],
       ['− ▦ +', 'Tamanho dos pads.'],
       ['🔊', 'Volume geral.'],
-      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores. O círculo no canto de cada pad seleciona vários: tocar num pad selecionado abre as ações para todos (copiar, mover, cor, retirar).'],
+      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores. O círculo no canto de cada pad seleciona vários: com pads selecionados, tocar num deles (ou em “Opções…”) abre as ações para todos (copiar, mover, cor, retirar).'],
       ['⟳ Atualizar', 'Aparece quando há uma versão nova (só atualiza com nada a tocar).'],
     ]),
     sec('Gestos', [
@@ -3261,7 +3262,12 @@ function wire() {
     // Modo Editar: o círculo seleciona; com seleção, tocar num pad selecionado abre as ações em grupo
     const id = el.dataset.item;
     if (e && e.target && e.target.closest && e.target.closest('.sel-box')) { toggleSelected(id); return; }
-    if (ui.selected && ui.selected.size && ui.selected.has(id)) { openBulkMenu(); return; }
+    if (ui.selected && ui.selected.size) {
+      // Com seleção, os toques são para o grupo: só um pad selecionado abre as opções conjuntas
+      if (ui.selected.has(id)) openBulkMenu();
+      else toast('Há pads selecionados: toca num deles (ou em “Opções”) para as ações em grupo, ou no círculo para juntar este.', 3500);
+      return;
+    }
     openEditor(el.dataset.pad, { sid: ui.view, itemId: id });
   });
 
@@ -3276,6 +3282,7 @@ function wire() {
     switch (b.dataset.act) {
       case 'sel-all': ui.selected = new Set(currentSetlist().items.map((i) => i.id)); render(); return;
       case 'sel-clear': ui.selected = new Set(); render(); return;
+      case 'sel-opts': openBulkMenu(); return;
       case 'clear-setlist': clearSetlist(ui.view); break;
       case 'rename-setlist': {
         const s = currentSetlist();
