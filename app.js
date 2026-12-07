@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 79;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.2';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 80;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.3';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -891,6 +891,7 @@ async function playPad(pad, sid = null, opts = {}) {
     stopTimer: null,
     fadeUntil: 0,
     startedAt: performance.now(),
+    wallStart: opts.wallStart || null, // hora (relógio) em que esta música começou a soar — p/ o concerto
     sid,                       // setlist de onde foi tocado (destaque no separador)
     crowd: !!opts.crowd,       // modo Público (mantém-se ao retomar depois de uma pausa)
   };
@@ -946,6 +947,8 @@ async function playPad(pad, sid = null, opts = {}) {
     setGain(g, 0);
     startSource(voice, voice.seekTo);
     voice.started = true;
+    if (!voice.wallStart) voice.wallStart = Date.now();
+    concertActivity();
     if (xfLive.length) {
       // Cross-fade de potência constante: a nova entra com seno, a anterior sai com cosseno
       equalPower(g, 0, targetVolume(voice, pad), xf, 'in');
@@ -991,7 +994,7 @@ function xfadeOut(v, secs) {
   v.xfadeOut = true;
   const g = v.slot.gain.gain;
   equalPower(g, g.value, 0, secs, 'out');
-  v.stopTimer = setTimeout(() => hardStop(v), secs * 1000 + 120);
+  v.stopTimer = setTimeout(() => { songCompleted(v); hardStop(v); }, secs * 1000 + 120);
 }
 
 /**
@@ -1130,6 +1133,7 @@ const voiceRate = (v) => (v && v.rate) || 1;
 function onEnded(voice) {
   if (audio.voices.get(voice.padId) !== voice || voice.stopping) return;
   if (voice.loop) { startSource(voice, voice.startTime); return; }
+  songCompleted(voice);
   hardStop(voice, { drain: true }); // deixar sair o fim da música antes de cortar o volume
   padFinished(voice.padId);
 }
@@ -1187,6 +1191,7 @@ function revertFade(v) {
 
 function endByFade(v) {
   const wasCurrent = audio.voices.get(v.padId) === v;
+  if (wasCurrent) songCompleted(v);   // acabou com fade-out: conta como música tocada até ao fim
   try { hardStop(v); } catch (e) { console.warn(e); }
   if (wasCurrent) padFinished(v.padId);
 }
@@ -1330,7 +1335,7 @@ async function resumeVoice(v) {
   const pad = padById(v.padId);
   if (!pad) { hardStop(v); return; }
   const from = v.pausedAt != null ? v.pausedAt : voicePos(v);
-  await playPad(pad, v.sid, { from, quickIn: true, avoidSlot: v.slot, crowd: v.crowd });
+  await playPad(pad, v.sid, { from, quickIn: true, avoidSlot: v.slot, crowd: v.crowd, wallStart: v.wallStart });
 }
 
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1906,22 +1911,95 @@ function startPulse() {
   pulse.raf = requestAnimationFrame(frame);
 }
 
-/** Relógio da barra de baixo (hora atual, atualiza a cada segundo). */
+// ---------- Duração do concerto ----------
+//
+// O concerto começa quando uma música (qualquer uma) toca até ao fim — fim natural, fade-out
+// ou cross-fade; o ■ não conta. A contagem parte da hora em que ESSA música começou.
+// Termina sozinho ao fim de 1 h sem música a tocar. ⋯ → Definições → "Recomeçar contagem".
+// Guardado no aparelho: resiste a recarregar a app.
+
+const CONCERT_IDLE_MS = 60 * 60 * 1000;
+const concert = (() => {
+  try { return JSON.parse(localStorage.getItem('palco-concert')) || {}; } catch { return {}; }
+})(); // { start, last } (ms)
+function saveConcert() { try { localStorage.setItem('palco-concert', JSON.stringify(concert)); } catch {} }
+
+const anyPlaying = () => [...audio.voices.values()].some((v) => v.started && !v.preparing && !v.paused);
+
+/** Concerto terminado por inatividade? (1 h sem música) */
+function concertExpired() {
+  if (concert.start && !anyPlaying() && Date.now() - (concert.last || concert.start) > CONCERT_IDLE_MS) {
+    concert.start = null; concert.last = null; saveConcert();
+  }
+}
+
+/** Há música a tocar: o concerto continua vivo. */
+function concertActivity() {
+  concertExpired();
+  if (concert.start) { concert.last = Date.now(); saveConcert(); }
+}
+
+/** Uma música tocou até ao fim: se ainda não havia concerto, começa na hora em que ela começou. */
+function songCompleted(v) {
+  if (!v || !v.started) return;
+  concertExpired();
+  if (!concert.start) concert.start = v.wallStart || Date.now();
+  concert.last = Date.now();
+  saveConcert();
+}
+
+function resetConcert() {
+  concert.start = null; concert.last = null; saveConcert();
+  toast('A contagem do concerto recomeça quando uma música tocar até ao fim.');
+}
+
+/**
+ * Relógio da barra de baixo: hora atual ou duração do concerto (um toque alterna).
+ * Os dois no mesmo formato HH:MM:SS; uma etiqueta pequena por cima diz qual é.
+ */
 function setupClock() {
   const el = $('#clock');
   if (!el) return;
+  let view = (() => { try { return localStorage.getItem('palco-clock') || 'time'; } catch { return 'time'; } })();
+  el.innerHTML = '<span class="clock-label"></span><span class="hm"></span><span class="ss"></span>';
+  const lab = el.querySelector('.clock-label'), hmEl = el.querySelector('.hm'), ssEl = el.querySelector('.ss');
+  const p2 = (n) => String(n).padStart(2, '0');
+  let lastActSave = 0;
   const upd = () => {
-    const d = new Date();
-    const p2 = (n) => String(n).padStart(2, '0');
-    // Só se troca o texto que muda (1 vez por segundo): custo desprezável, o som corre à parte.
-    if (!el._hm) el.innerHTML = '<span class="hm"></span><span class="ss"></span>';
-    el._hm = el._hm || el.querySelector('.hm');
-    el._ss = el._ss || el.querySelector('.ss');
-    const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
-    if (el._hm.textContent !== hm) el._hm.textContent = hm;
-    el._ss.textContent = ':' + p2(d.getSeconds());
-    setTimeout(upd, 1000 - (Date.now() % 1000) + 20);
+    clearTimeout(el._t);
+    let hm, ss;
+    if (view === 'concert') {
+      concertExpired();
+      if (anyPlaying() && concert.start && Date.now() - lastActSave > 5000) { concertActivity(); lastActSave = Date.now(); }
+      if (concert.start) {
+        const t = Math.max(0, Math.floor((Date.now() - concert.start) / 1000));
+        hm = `${p2(Math.floor(t / 3600))}:${p2(Math.floor(t / 60) % 60)}`; ss = ':' + p2(t % 60);
+        lab.textContent = 'Duração concerto';
+      } else {
+        hm = anyPlaying() ? 'a calcular' : '--:--'; ss = anyPlaying() ? '' : ':--';
+        lab.textContent = 'Duração concerto';
+      }
+    } else {
+      if (anyPlaying() && concert.start && Date.now() - lastActSave > 5000) { concertActivity(); lastActSave = Date.now(); }
+      const d = new Date();
+      hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`; ss = ':' + p2(d.getSeconds());
+      lab.textContent = 'Hora atual';
+    }
+    el.classList.toggle('concert', view === 'concert');
+    el.classList.toggle('calc', hm === 'a calcular');
+    if (hmEl.textContent !== hm) hmEl.textContent = hm;
+    if (ssEl.textContent !== ss) ssEl.textContent = ss;
+    // Largura fixa (a maior já vista): "a calcular" ou "--:--" não fazem a barra de tempo mexer
+    const w = el.getBoundingClientRect().width;
+    if (w > (el._minW || 0)) { el._minW = Math.ceil(w); el.style.minWidth = el._minW + 'px'; }
+    el._t = setTimeout(upd, 1000 - (Date.now() % 1000) + 20);
   };
+  window.addEventListener('resize', () => { el._minW = 0; el.style.minWidth = ''; upd(); });
+  el.addEventListener('click', () => {
+    view = view === 'concert' ? 'time' : 'concert';
+    try { localStorage.setItem('palco-clock', view); } catch {}
+    upd();
+  });
   upd();
 }
 
@@ -2666,7 +2744,7 @@ function helpHTML() {
       ['◣', 'Fade-out. Outra vez durante o fade: corta logo.'],
       ['◣◢ (laranja/verde)', 'Cross-fade já para a próxima música da setlist (potência constante): a atual desce enquanto a seguinte sobe. Duração: a do pad seguinte, se tiver cross-fade, senão 4 s.'],
       ['Barra de tempo', 'Arrasta para mudar a posição da música.'],
-      ['Relógio', 'Hora atual.'],
+      ['Relógio', 'Toque: alterna entre a hora atual e a duração do concerto. O concerto começa quando uma música toca até ao fim (conta desde o início dessa música) e termina sozinho após 1 h sem música. Recomeçar: ⋯ → Definições.'],
     ]),
     sec('Barra de cima', [
       ['Separadores', 'Setlists, com nº de músicas e duração. A luz verde no separador mostra onde está a tocar.'],
@@ -2736,6 +2814,10 @@ async function openMenu() {
             <span class="set-text"><strong>Limpar marcas “Played”</strong><small>Em todas as setlists.</small></span>
             <button type="button" class="btn" data-set="played">Limpar</button>
           </div>
+          <div class="set-row">
+            <span class="set-text"><strong>Recomeçar contagem do concerto</strong><small>Volta a começar quando uma música tocar até ao fim.</small></span>
+            <button type="button" class="btn" data-set="concert">Recomeçar</button>
+          </div>
         </div>
 
         <div class="set-section">Informação</div>
@@ -2778,6 +2860,9 @@ async function openMenu() {
         break;
       case 'played':
         state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.');
+        break;
+      case 'concert':
+        resetConcert();
         break;
     }
   };

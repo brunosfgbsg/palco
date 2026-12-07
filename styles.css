@@ -1019,3 +1019,16 @@ main.swiping > * { visibility: hidden; }
 .xf-tag { background: rgba(48,209,88,.22); }
 /* iPad mini na vertical (e ecrãs até ~900 px): um pouco menos de espaço entre blocos, para tudo caber numa linha */
 @media (max-width: 900px) and (min-height: 501px) { .transport { column-gap: 14px; } .tbtns { min-width: 270px; gap: 6px; } }
+
+/* ---------- Relógio: hora atual / duração do concerto (toque alterna) ---------- */
+.clock { position: relative; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.clock-label {
+  position: absolute; left: 12px; top: -9px; line-height: 1;
+  font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  color: rgba(235,235,245,.45);
+}
+/* Duração do concerto: azul-acinzentado suave, para não se confundir com a hora */
+.clock.concert { color: rgba(156,196,235,.82); }
+.clock.concert .ss { color: rgba(156,196,235,.6); }
+.clock.concert .clock-label { color: rgba(156,196,235,.6); }
+.clock.calc .hm { font-size: .42em; font-weight: 600; letter-spacing: 0; }

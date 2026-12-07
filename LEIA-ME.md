@@ -133,3 +133,12 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   - Cross-fade + Arrancar sozinho: entra sozinho antes do fim da música anterior (o fim real, sem o silêncio final),
     com o intervalo substituído pelo cross-fade. A contagem “arranca em N s” já conta com isso.
 - A música nova começa sem o silêncio inicial do ficheiro. Pausa a meio de um cross-fade: a que estava a sair termina.
+
+## Duração do concerto (v1.2.3)
+- **Toque no relógio** alterna entre **Hora atual** e **Duração concerto** (etiqueta pequena por cima; a duração
+  aparece num azul suave). Mesmo formato: HH:MM:SS.
+- O concerto começa quando uma música (qualquer uma) **toca até ao fim** — fim natural, fade-out ou cross-fade
+  (o ■ não conta) — e a contagem parte da hora em que essa música começou. Até lá, com música a tocar: “a calcular”.
+- Termina sozinho ao fim de **1 h sem música a tocar**. Para recomeçar: ⋯ → Definições → “Recomeçar contagem do
+  concerto” (volta a esperar que uma música toque até ao fim). Resiste a recarregar a app.
+
