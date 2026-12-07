@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 81;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.4';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 82;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.5';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -271,8 +271,8 @@ function quickDuration(file) {
 /**
  * Lista das músicas escolhidas, com o nome completo, antes de criar os pads. Todas vêm
  * selecionadas; tira-se a marca das que não se quer. "Importar" fica desativado sem nenhuma.
- * Avisa de casos especiais: já está nesta setlist (não entra outra vez), já existe noutra
- * (usa o mesmo pad, sem nova cópia), repetida na seleção, ou não parece ser áudio.
+ * Avisa de casos especiais: já está nesta setlist (não entra outra vez), repetida na
+ * seleção, ou não parece ser áudio. (Se já existir noutra setlist, usa o mesmo pad, sem aviso.)
  */
 function openImportPanel(files) {
   const d = $('#import');
@@ -288,7 +288,6 @@ function openImportPanel(files) {
     let note = '', disabled = false, checked = true;
     if (dup) { note = 'Repetida nesta seleção'; disabled = true; checked = false; }
     else if (inHere) { note = 'Já está nesta setlist'; disabled = true; checked = false; }
-    else if (same) note = 'Já existe noutra setlist — usa o mesmo pad (sem nova cópia)';
     else if (!isAudioFile(f) && !(f.type || '').startsWith('audio/')) { note = 'Pode não ser um ficheiro de áudio'; checked = false; }
     return { f, i, note, disabled, checked, dur: null };
   });
@@ -313,8 +312,6 @@ function openImportPanel(files) {
     <form method="dialog">
       <div class="dlg-head">
         <div class="imp-title"><strong>Importar músicas</strong><small>para “${esc(target.name)}”</small></div>
-        <button type="button" class="btn" data-imp="cancel">Cancelar</button>
-        <button type="button" class="btn primary-green" data-imp="go">Importar</button>
       </div>
       <div class="imp-bar">
         <span data-imp-sum></span>
@@ -329,6 +326,10 @@ function openImportPanel(files) {
               <span class="imp-meta"><span data-dur="${r.i}">…</span> · ${fmtSize(r.f.size)} · ${esc((r.f.name.match(/\.([^.]+)$/) || ['', '?'])[1].toUpperCase())}${r.note ? ` · <em>${esc(r.note)}</em>` : ''}</span>
             </span>
           </label>`).join('')}
+      </div>
+      <div class="imp-foot">
+        <button type="button" class="btn" data-imp="cancel">Cancelar</button>
+        <button type="button" class="btn primary-green" data-imp="go">Importar</button>
       </div>
     </form>`;
 
@@ -1752,6 +1753,13 @@ window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = set
 
 function render() {
   schedulePreload();
+  // Seleção (modo Editar) pertence à setlist aberta: muda de setlist → limpa
+  if (!ui.selected) ui.selected = new Set();
+  if (ui.selView !== ui.view) { ui.selected = new Set(); ui.selView = ui.view; }
+  if (ui.selected.size) {
+    const ids = new Set((currentSetlist()?.items || []).map((i) => i.id));
+    for (const id of [...ui.selected]) if (!ids.has(id)) ui.selected.delete(id);
+  }
   const ed = $('#editor');
   if (ed && ed.open && ed._syncLock) ed._syncLock();
   if (ui.dragging) return; // não reconstruir a página a meio de um arrasto
@@ -2191,7 +2199,8 @@ function tileHTML(item, index, s) {
   const armed = isNext && p.autoPlay && !voice && (
     (ui.countdownEnd && ui.countdownItemId === item.id) ||
     (cur && !cur.preparing && cur.sid === s.id));
-  const cls = ['pad', armed ? 'armed' : '', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '', v?.crowd ? 'crowd' : '',
+  const sel = ui.reorder && ui.selected && ui.selected.has(item.id);
+  const cls = ['pad', sel ? 'selected' : '', armed ? 'armed' : '', v ? 'playing' : '', v?.stopping ? 'fading' : '', v?.paused ? 'paused' : '', v?.preparing ? 'preparing' : '', v?.crowd ? 'crowd' : '',
     echo ? 'echo' : '', played ? 'played' : '', isNext ? 'next' : ''].join(' ');
   const speed = Number(p.speed) || 1, pitch = Number(p.pitch) || 0;
   const rate = speed;
@@ -2199,6 +2208,7 @@ function tileHTML(item, index, s) {
     <button class="${cls}" data-item="${item.id}" data-pad="${p.id}" data-index="${index}"
             style="--c:${COLORS[p.color] || COLORS.blue}${voice ? `;--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s` : ''}"
             ${echo ? 'title="Esta música está a tocar noutro sítio — toca para ir até ela"' : ''}>
+      ${ui.reorder ? `<span class="sel-box${sel ? ' on' : ''}" aria-label="Selecionar"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>` : ''}
       <div class="pad-top">
         <span class="pad-num">${index + 1}</span>
         <span class="pad-name">${esc(p.name)}</span>
@@ -2236,7 +2246,17 @@ function renderSetlist(s) {
 /** O conteúdo da zona dos pads para uma setlist (também usado para a vizinha ao deslizar). */
 function setlistHTML(s) {
   const dis = setlistBusy(s.id) ? 'disabled title="Não disponível enquanto está a tocar uma música desta setlist"' : '';
-  return `
+  const nSel = ui.reorder && ui.selected ? ui.selected.size : 0;
+  const selBar = ui.reorder && s.items.length ? `
+    <div class="sel-bar ${nSel ? 'has' : ''}">
+      ${nSel
+        ? `<span><strong>${nSel}</strong> ${nSel === 1 ? 'pad selecionado' : 'pads selecionados'} · toca num deles para escolher o que fazer</span>
+           <button class="btn small" data-act="sel-all">Todos</button>
+           <button class="btn small" data-act="sel-clear">Limpar seleção</button>`
+        : `<span>Toca no círculo de cada pad para selecionar vários e copiar, mover, mudar a cor ou retirar todos de uma vez.</span>
+           <button class="btn small" data-act="sel-all">Selecionar todos</button>`}
+    </div>` : '';
+  return `${selBar}
     <div class="grid">
       ${s.items.map((item, i) => tileHTML(item, i, s)).join('')}
       <label class="pad-add" for="file-input" role="button" title="Importar música(s) para esta setlist" aria-label="Importar música">
@@ -2513,7 +2533,7 @@ function setupReorder(root, selector, idKey, onDone, onTap, opts = {}) {
       const el = drag.el;
       clearTimeout(drag.holdTimer);
       drag = null;
-      onTap(el);
+      onTap(el, e);
       return;
     }
     finish();
@@ -2526,8 +2546,9 @@ document.addEventListener('touchmove', (e) => { if (ui.dragging) e.preventDefaul
 
 function toggleReorder() {
   ui.reorder = !ui.reorder;
+  ui.selected = new Set();
   if (ui.reorder) {
-    toast('Modo Editar: toque = editar o pad · manter e arrastar = mudar de lugar. A reprodução não é afetada.', 5000);
+    toast('Modo Editar: toque = editar o pad · círculo = selecionar vários · manter e arrastar = mudar de lugar. A reprodução não é afetada.', 6000);
   }
   render();
 }
@@ -2850,6 +2871,106 @@ function openEditor(padId, ctx) {
   if (!d.open) d.showModal();
 }
 
+// ---------- Seleção múltipla (modo Editar) ----------
+
+const COLOR_NAMES = { red: 'Vermelho', orange: 'Laranja', yellow: 'Amarelo', green: 'Verde', teal: 'Verde-azulado',
+  blue: 'Azul', indigo: 'Índigo', purple: 'Roxo', pink: 'Rosa', gray: 'Cinzento' };
+
+function toggleSelected(itemId) {
+  if (!ui.selected) ui.selected = new Set();
+  if (ui.selected.has(itemId)) ui.selected.delete(itemId); else ui.selected.add(itemId);
+  render();
+}
+
+/** Itens selecionados, pela ordem em que estão na setlist. */
+function selectedItems() {
+  const s = currentSetlist();
+  return s ? s.items.filter((i) => ui.selected && ui.selected.has(i.id)) : [];
+}
+
+/** Ações para todos os pads selecionados. */
+function openBulkMenu() {
+  const s = currentSetlist();
+  const items = selectedItems();
+  if (!s || !items.length) return;
+  const n = items.length;
+  const label = `${n} ${n === 1 ? 'pad selecionado' : 'pads selecionados'}`;
+  showSheet(label, [
+    { label: 'Copiar para setlist…', fn: () => pickSetlist(`Copiar ${n} pad(s) para (os mesmos pads — alterações valem em todas):`, s.id, (t) => bulkCopy(items, t)) },
+    { label: 'Mover para setlist…', fn: () => pickSetlist(`Mover ${n} pad(s) para:`, s.id, (t) => bulkMove(items, s, t)) },
+    { label: 'Mudar a cor…', fn: () => showSheet(`Cor para ${n} pad(s):`, COLOR_KEYS.map((k) => ({
+      label: COLOR_NAMES[k] || k,
+      fn: () => { for (const it of items) { const p = padById(it.padId); if (p) p.color = k; } save(); render(); toast(`Cor mudada em ${n} pad(s).`); },
+    }))) },
+    { label: 'Retirar desta setlist…', danger: true, fn: () => bulkRemove(items, s) },
+    { label: 'Limpar seleção', fn: () => { ui.selected = new Set(); render(); } },
+  ]);
+}
+
+function bulkCopy(items, to) {
+  let added = 0, already = 0;
+  for (const it of items) {
+    if (to.items.some((i) => i.padId === it.padId)) { already++; continue; }
+    to.items.push({ id: uid(), padId: it.padId });
+    added++;
+  }
+  ui.selected = new Set();
+  save(); render();
+  toast(`${added} pad(s) copiado(s) para “${to.name}”.` + (already ? ` ${already} já lá estava(m).` : ''));
+}
+
+function bulkMove(items, from, to) {
+  const v = currentVoice();
+  let movedPlaying = null, already = 0;
+  for (const it of items) {
+    const i = from.items.findIndex((x) => x.id === it.id);
+    if (i < 0) continue;
+    from.items.splice(i, 1);
+    if (ui.cursors[from.id] > i) ui.cursors[from.id]--;
+    const there = to.items.find((x) => x.padId === it.padId);
+    if (there) { already++; if (v && v.padId === it.padId) movedPlaying = there; continue; } // já lá estava: não duplica
+    to.items.push(it);
+    if (v && v.padId === it.padId && (!ui.current || ui.current.itemId === it.id)) movedPlaying = it;
+  }
+  // Pad a tocar entre os movidos: a música "passa" para a setlist de destino (como ao mover um só)
+  if (movedPlaying) {
+    v.sid = to.id;
+    ui.current = { setlistId: to.id, itemId: movedPlaying.id, padId: movedPlaying.padId };
+    ui.cursors[to.id] = to.items.findIndex((x) => x.id === movedPlaying.id) + 1;
+  }
+  ui.selected = new Set();
+  save(); render();
+  toast(`${items.length} pad(s) movido(s) para “${to.name}”.` + (already ? ` ${already} já lá estava(m) (não ficou repetido).` : ''));
+}
+
+/** Retirar da setlist: os que só estão aqui são apagados (com a música, se nada mais a usar). O que toca fica. */
+async function bulkRemove(items, s) {
+  const playing = items.filter((it) => audio.voices.has(it.padId));
+  const todo = items.filter((it) => !audio.voices.has(it.padId));
+  if (!todo.length) { toast('O pad selecionado está a tocar: para o retirar, pára primeiro a música.'); return; }
+  const lonely = todo.filter((it) => !state.setlists.some((x) => x.items.some((i) => i.padId === it.padId && i.id !== it.id)));
+  let msg = `Retirar ${todo.length} pad(s) de “${s.name}”?`;
+  if (lonely.length) msg += `\n\n${lonely.length} não está(ão) em mais nenhuma setlist e será(ão) apagado(s), com a música se nenhum outro pad a usar.`;
+  if (playing.length) msg += `\n\nO pad que está a tocar fica (pára-o primeiro para o retirar).`;
+  if (!(await askConfirm(msg, 'Retirar', true))) return;
+  let freedBytes = 0;
+  for (const it of todo) {
+    const i = s.items.findIndex((x) => x.id === it.id);
+    if (i < 0) continue;
+    const isLonely = lonely.includes(it);
+    if (isLonely) {
+      const pad = padById(it.padId);
+      if (deletePadNow(it.padId) && pad) freedBytes += pad.fileSize || 0;
+    } else {
+      s.items.splice(i, 1);
+      if (ui.cursors[s.id] > i) ui.cursors[s.id]--;
+    }
+  }
+  ui.selected = new Set();
+  save(); render();
+  toast(`${todo.length} pad(s) retirado(s).` + (freedBytes ? ` ${mb(freedBytes)} libertados.` : ''));
+}
+
 /** Separador "Instruções" do ⋯: toques, controlos e gestos. */
 function helpHTML() {
   const sec = (title, rows) => `<div class="set-section">${title}</div>
@@ -2892,7 +3013,7 @@ function helpHTML() {
       ['Separadores', 'Setlists, com nº de músicas e duração. A luz verde no separador mostra onde está a tocar.'],
       ['− ▦ +', 'Tamanho dos pads.'],
       ['🔊', 'Volume geral.'],
-      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores.'],
+      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores. O círculo no canto de cada pad seleciona vários: tocar num pad selecionado abre as ações para todos (copiar, mover, cor, retirar).'],
       ['⟳ Atualizar', 'Aparece quando há uma versão nova (só atualiza com nada a tocar).'],
     ]),
     sec('Gestos', [
@@ -3136,7 +3257,13 @@ function wire() {
     if (nextId) ui.cursors[s.id] = s.items.findIndex((i) => i.id === nextId);
     save();
     render();
-  }, (el) => openEditor(el.dataset.pad, { sid: ui.view, itemId: el.dataset.item }));
+  }, (el, e) => {
+    // Modo Editar: o círculo seleciona; com seleção, tocar num pad selecionado abre as ações em grupo
+    const id = el.dataset.item;
+    if (e && e.target && e.target.closest && e.target.closest('.sel-box')) { toggleSelected(id); return; }
+    if (ui.selected && ui.selected.size && ui.selected.has(id)) { openBulkMenu(); return; }
+    openEditor(el.dataset.pad, { sid: ui.view, itemId: id });
+  });
 
   // Controlos da setlist
   main.addEventListener('click', (e) => {
@@ -3147,6 +3274,8 @@ function wire() {
       return;
     }
     switch (b.dataset.act) {
+      case 'sel-all': ui.selected = new Set(currentSetlist().items.map((i) => i.id)); render(); return;
+      case 'sel-clear': ui.selected = new Set(); render(); return;
       case 'clear-setlist': clearSetlist(ui.view); break;
       case 'rename-setlist': {
         const s = currentSetlist();

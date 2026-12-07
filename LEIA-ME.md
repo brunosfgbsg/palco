@@ -146,7 +146,19 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - Opção em ⋯ → Definições (ligada por omissão). Depois de escolheres as músicas (podes escolher várias de uma vez),
   aparece a lista com o **nome completo**, duração, tamanho e formato de cada uma — todas marcadas. Desmarca as que
   não queres e toca em **Importar N** (desativado se não houver nenhuma marcada). Cancelar não importa nada.
-- Avisos na lista: “Já está nesta setlist” e “Repetida nesta seleção” (não entram); “Já existe noutra setlist” (usa o
-  mesmo pad, sem nova cópia); “Pode não ser um ficheiro de áudio” (vem desmarcada).
+- Avisos na lista: “Já está nesta setlist” e “Repetida nesta seleção” (não entram); “Pode não ser um ficheiro de áudio”
+  (vem desmarcada). Uma música que já existe noutra setlist usa o mesmo pad, sem aviso. Botões em baixo.
 - Também funciona ao arrastar ficheiros no Mac. Com a opção desligada, importa logo, como antes.
+
+## Selecionar vários pads (v1.2.5)
+- No modo **✎ Editar**, cada pad tem um **círculo** no canto superior esquerdo: toca nele para selecionar/desselecionar
+  (o pad fica com contorno verde). Por cima dos pads, uma barra diz quantos estão selecionados, com **Todos** e
+  **Limpar seleção**.
+- Com pads selecionados, **tocar num pad selecionado** abre as ações para todos: **Copiar para setlist…**, **Mover para
+  setlist…** (também para uma setlist nova), **Mudar a cor…**, **Retirar desta setlist…** e **Limpar seleção**.
+  Tocar num pad **não** selecionado abre o editor só desse pad, como sempre.
+- Regras: copiar/mover não repete um pad que já esteja na setlist de destino; mover o pad que está a tocar leva a
+  música com ele (como ao mover um só); retirar não mexe no pad que está a tocar; os pads que só existiam nesta setlist
+  são apagados (pergunta antes). A seleção limpa-se ao sair do modo Editar ou ao mudar de setlist. Arrastar continua
+  a mudar um pad de cada vez.
 

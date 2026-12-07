@@ -1052,3 +1052,24 @@ main.swiping > * { visibility: hidden; }
 .imp-meta em { font-style: normal; color: #ffd60a; }
 #import .btn.primary-green { background: var(--green); border-color: var(--green); color: #052b13; font-weight: 700; }
 #import .btn.primary-green:disabled { background: #2a2a31; border-color: var(--line); color: var(--muted); font-weight: 600; cursor: not-allowed; }
+
+#import .imp-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+#import .imp-foot .btn { min-width: 120px; }
+
+/* ---------- Seleção múltipla no modo Editar ---------- */
+.sel-box {
+  position: absolute; z-index: 4; top: 6px; left: 6px; width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.85); background: rgba(0,0,0,.35);
+  display: flex; align-items: center; justify-content: center;
+}
+.sel-box::after { content: ""; position: absolute; inset: -10px; } /* área de toque maior */
+.sel-box svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.sel-box.on { background: var(--green); border-color: #fff; }
+.sel-box.on svg { opacity: 1; }
+.reordering .pad .pad-top { padding-left: 30px; }
+.pad.selected { outline: 3px solid var(--green); outline-offset: -3px; }
+.sel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 16px 0; padding: 8px 12px;
+  border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; color: var(--muted); }
+.sel-bar > span { flex: 1 1 260px; }
+.sel-bar.has { border-style: solid; border-color: rgba(48,209,88,.5); color: var(--text); background: rgba(48,209,88,.08); }
+.reordering .grid .pad.selected { outline: 3px solid var(--green); outline-offset: 0; box-shadow: 0 0 0 1px rgba(48,209,88,.4), 0 0 14px rgba(48,209,88,.35); }
