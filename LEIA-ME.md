@@ -142,3 +142,11 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - Termina sozinho ao fim de **1 h sem música a tocar**. Para recomeçar: ⋯ → Definições → “Recomeçar contagem do
   concerto” (volta a esperar que uma música toque até ao fim). Resiste a recarregar a app.
 
+## Confirmar antes de importar (v1.2.4)
+- Opção em ⋯ → Definições (ligada por omissão). Depois de escolheres as músicas (podes escolher várias de uma vez),
+  aparece a lista com o **nome completo**, duração, tamanho e formato de cada uma — todas marcadas. Desmarca as que
+  não queres e toca em **Importar N** (desativado se não houver nenhuma marcada). Cancelar não importa nada.
+- Avisos na lista: “Já está nesta setlist” e “Repetida nesta seleção” (não entram); “Já existe noutra setlist” (usa o
+  mesmo pad, sem nova cópia); “Pode não ser um ficheiro de áudio” (vem desmarcada).
+- Também funciona ao arrastar ficheiros no Mac. Com a opção desligada, importa logo, como antes.
+

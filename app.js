@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 80;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.3';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 81;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.4';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -32,7 +32,7 @@ const DEFAULT_XFADE = 4;      // cross-fade: duração por omissão (s)    // 2.
 
 // ---------- Estado ----------
 
-const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSizeIdx: 3, played: [], pulseLight: false };
+const state = { version: 3, pads: [], setlists: [], masterVolume: 1, padSizeIdx: 3, played: [], pulseLight: false, importConfirm: true };
 // Tamanho dos pads: 3 passos mais pequenos (até 50%), o normal (1) e 4 maiores (até ao dobro).
 const PAD_SIZES = [0.5, 0.67, 0.83, 1, 1.25, 1.5, 1.75, 2];
 const PAD_SIZE_NORMAL = 3;
@@ -133,6 +133,7 @@ async function loadLibrary() {
     state.setlists = data.setlists || [];
     state.masterVolume = data.masterVolume ?? 1;
     state.pulseLight = !!data.pulseLight;
+    state.importConfirm = data.importConfirm ?? true;
     // versões anteriores guardavam "padSize" (0 = normal … 4 = dobro)
     state.padSizeIdx = data.padSizeIdx != null ? Number(data.padSizeIdx)
       : PAD_SIZE_NORMAL + (Number(data.padSize) || 0);
@@ -235,6 +236,147 @@ function probeDuration(blob, arrayBuffer) {
     el.src = url;
     el.load();
   });
+}
+
+// ---------- Painel de confirmação da importação (opção no ⋯) ----------
+
+/** Ficheiros escolhidos (janela do iPad ou arrastados no Mac): com a opção ligada, confirmar primeiro. */
+function startImport(files) {
+  if (!files.length) return;
+  if (state.importConfirm) openImportPanel(files);
+  else importAudioFiles(files);
+}
+
+/** Duração pelos metadados do ficheiro (rápido; sem ler a música toda). null se não der. */
+function quickDuration(file) {
+  return new Promise((resolve) => {
+    const el = new Audio();
+    const url = URL.createObjectURL(file);
+    let done = false;
+    const finish = (d) => {
+      if (done) return;
+      done = true;
+      el.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      resolve(isFinite(d) && d > 0 ? d : null);
+    };
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => finish(el.duration);
+    el.onerror = () => finish(null);
+    setTimeout(() => finish(null), 5000);
+    el.src = url;
+  });
+}
+
+/**
+ * Lista das músicas escolhidas, com o nome completo, antes de criar os pads. Todas vêm
+ * selecionadas; tira-se a marca das que não se quer. "Importar" fica desativado sem nenhuma.
+ * Avisa de casos especiais: já está nesta setlist (não entra outra vez), já existe noutra
+ * (usa o mesmo pad, sem nova cópia), repetida na seleção, ou não parece ser áudio.
+ */
+function openImportPanel(files) {
+  const d = $('#import');
+  const target = currentSetlist();
+  if (!target) { importAudioFiles(files); return; }
+  const seen = new Set();
+  const rows = files.map((f, i) => {
+    const key = `${f.name}|${f.size}`;
+    const dup = seen.has(key);
+    seen.add(key);
+    const same = state.pads.find((p) => p.sourceName === f.name && p.fileSize === f.size);
+    const inHere = !!(same && target.items.some((it) => it.padId === same.id));
+    let note = '', disabled = false, checked = true;
+    if (dup) { note = 'Repetida nesta seleção'; disabled = true; checked = false; }
+    else if (inHere) { note = 'Já está nesta setlist'; disabled = true; checked = false; }
+    else if (same) note = 'Já existe noutra setlist — usa o mesmo pad (sem nova cópia)';
+    else if (!isAudioFile(f) && !(f.type || '').startsWith('audio/')) { note = 'Pode não ser um ficheiro de áudio'; checked = false; }
+    return { f, i, note, disabled, checked, dur: null };
+  });
+
+  const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  const summary = () => {
+    const sel = rows.filter((r) => r.checked && !r.disabled);
+    const secs = sel.reduce((s, r) => s + (r.dur || 0), 0);
+    const pending = sel.some((r) => r.dur == null && !r.durFailed);
+    const btn = d.querySelector('[data-imp="go"]');
+    btn.disabled = sel.length === 0;
+    btn.textContent = sel.length ? `Importar ${sel.length}` : 'Importar';
+    const avail = rows.filter((r) => !r.disabled).length;
+    d.querySelector('[data-imp-sum]').textContent =
+      `${sel.length} de ${avail} selecionada${avail === 1 ? '' : 's'}` + (sel.length ? ` · ${fmtTotal(secs)}${pending ? '…' : ''}` : '');
+    const all = d.querySelector('[data-imp="all"]');
+    all.textContent = sel.length === avail && avail ? 'Nenhuma' : 'Todas';
+    all.disabled = avail === 0;
+  };
+
+  d.innerHTML = `
+    <form method="dialog">
+      <div class="dlg-head">
+        <div class="imp-title"><strong>Importar músicas</strong><small>para “${esc(target.name)}”</small></div>
+        <button type="button" class="btn" data-imp="cancel">Cancelar</button>
+        <button type="button" class="btn primary-green" data-imp="go">Importar</button>
+      </div>
+      <div class="imp-bar">
+        <span data-imp-sum></span>
+        <button type="button" class="btn small" data-imp="all">Nenhuma</button>
+      </div>
+      <div class="dlg-body imp-list">
+        ${rows.map((r) => `
+          <label class="imp-row ${r.disabled ? 'off' : ''}">
+            <input type="checkbox" data-row="${r.i}" ${r.checked ? 'checked' : ''} ${r.disabled ? 'disabled' : ''}>
+            <span class="imp-text">
+              <span class="imp-name">${esc(r.f.name.replace(/\.[^.]+$/, '') || r.f.name)}</span>
+              <span class="imp-meta"><span data-dur="${r.i}">…</span> · ${fmtSize(r.f.size)} · ${esc((r.f.name.match(/\.([^.]+)$/) || ['', '?'])[1].toUpperCase())}${r.note ? ` · <em>${esc(r.note)}</em>` : ''}</span>
+            </span>
+          </label>`).join('')}
+      </div>
+    </form>`;
+
+  let closed = false;
+  const close = () => { closed = true; d.close(); };
+  d.onchange = (e) => {
+    const cb = e.target.closest('[data-row]');
+    if (!cb) return;
+    rows[Number(cb.dataset.row)].checked = cb.checked;
+    summary();
+  };
+  d.onclick = (e) => {
+    const b = e.target.closest('[data-imp]');
+    if (!b) return;
+    if (b.dataset.imp === 'cancel') { close(); return; }
+    if (b.dataset.imp === 'all') {
+      const sel = rows.filter((r) => r.checked && !r.disabled).length;
+      const avail = rows.filter((r) => !r.disabled).length;
+      const on = sel !== avail;
+      rows.forEach((r) => { if (!r.disabled) r.checked = on; });
+      d.querySelectorAll('[data-row]').forEach((cb) => { if (!cb.disabled) cb.checked = on; });
+      summary();
+      return;
+    }
+    if (b.dataset.imp === 'go') {
+      const chosen = rows.filter((r) => r.checked && !r.disabled).map((r) => r.f);
+      if (!chosen.length) return;
+      close();
+      importAudioFiles(chosen);
+    }
+  };
+  d.oncancel = () => { closed = true; }; // Esc / gesto do sistema = cancelar
+  summary();
+  d.showModal();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // sem botão "em foco" à partida
+
+  // Durações (uma de cada vez, em segundo plano), para ajudar a distinguir versões parecidas
+  (async () => {
+    for (const r of rows) {
+      if (closed) return;
+      const dur = await quickDuration(r.f);
+      r.dur = dur;
+      if (dur == null) r.durFailed = true;
+      const el = d.querySelector(`[data-dur="${r.i}"]`);
+      if (el) el.textContent = dur != null ? fmt(dur) : 'duração ?';
+      if (!closed) summary();
+    }
+  })();
 }
 
 /** Cada música importada passa a ser um pad e entra na setlist aberta. */
@@ -2723,7 +2865,7 @@ function helpHTML() {
       ['Pad com cross-fade', 'Opção no editor (com duração). Ao tocá-lo com outra música a tocar, entra por cima dela com cross-fade em vez de a cortar. Com “Arrancar sozinho”, entra antes do fim da anterior (ignora o silêncio final).'],
       ['Velocidade e tom', 'Mudam-se no editor com o pad parado; a versão nova é calculada antes de tocar, com alta qualidade.'],
       ['Duplo toque sem querer', 'Dois toques em menos de 0,7 s contam como um só.'],
-      ['Pad +', 'Importa músicas da app Ficheiros. No Mac também podes arrastar ficheiros para a zona dos pads.'],
+      ['Pad +', 'Importa músicas da app Ficheiros (podes escolher várias). Com “Confirmar antes de importar” (⋯ → Definições), aparece a lista com o nome completo de cada uma, todas marcadas: desmarca as que não queres e toca em Importar. No Mac também podes arrastar ficheiros para a zona dos pads.'],
     ]),
     sec('Cores e sinais dos pads', [
       ['Verde', 'A tocar (a luz roda à volta).'],
@@ -2799,6 +2941,11 @@ async function openMenu() {
             <small>A luz do pad que está a tocar e o halo à volta ficam mais fortes nos momentos intensos.</small></span>
           <input type="checkbox" name="pulseLight" ${state.pulseLight ? 'checked' : ''}>
         </label>
+        <label class="set-toggle">
+          <span class="set-text"><strong>Confirmar antes de importar</strong>
+            <small>Depois de escolheres as músicas, mostra a lista com o nome completo de cada uma, para escolheres as que entram.</small></span>
+          <input type="checkbox" name="importConfirm" ${state.importConfirm ? 'checked' : ''}>
+        </label>
 
         <div class="set-section">Ações</div>
         <div class="set-actions">
@@ -2839,6 +2986,10 @@ async function openMenu() {
       state.pulseLight = t.checked;
       save();
       applyPulseSetting();
+    }
+    if (t.name === 'importConfirm') {
+      state.importConfirm = t.checked;
+      save();
     }
   };
   const showTab = (t) => {
@@ -2941,7 +3092,7 @@ function wire() {
   // Ficheiros
   $('#file-input').addEventListener('change', (e) => {
     const files = e.target.files;
-    if (files && files.length) importAudioFiles(files);
+    if (files && files.length) startImport([...files]); // copiar já: limpar o campo esvazia a lista
     e.target.value = '';
   });
   $('#replace-input').addEventListener('change', (e) => {
@@ -3017,7 +3168,7 @@ function wire() {
     dragDepth = 0;
     document.body.classList.remove('dragging');
     const files = [...(e.dataTransfer?.files || [])];
-    if (files.length) importAudioFiles(files);
+    if (files.length) startImport(files);
   });
 
   // Ao voltar à app: retomar o áudio e o bloqueio de ecrã
