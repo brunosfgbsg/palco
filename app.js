@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 83;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.6';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 84;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.7';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2652,30 +2652,57 @@ function pickSetlist(title, excludeId, onPick) {
 
 // ---------- Editor de pad ----------
 
-function openEditor(padId, ctx) {
-  const pad = padById(padId);
-  if (!pad) return;
-  ctx = ctx || { sid: ui.view, itemId: currentSetlist().items.find((i) => i.padId === padId)?.id };
-  ui.editingPadId = padId;
+/**
+ * Editor de pad. Com `group` (vários pads selecionados no modo Editar), é o MESMO editor:
+ * cada definição que mudares é aplicada a todos; o que difere entre eles aparece como
+ * "vários" até lhe tocares. Nome, substituir música e "usar posição atual" não se aplicam
+ * a vários e não aparecem.
+ */
+function openEditor(padId, ctx, group = null) {
+  const pads = group ? group.map((g) => padById(g.padId)).filter(Boolean) : [padById(padId)].filter(Boolean);
+  if (!pads.length) return;
+  const G = pads.length > 1 || !!group;
+  const first = pads[0];
+  // Pad "virtual": lê do primeiro, escreve em todos
+  const pad = G ? new Proxy(first, {
+    set(_, k, v) { for (const p of pads) p[k] = v; return true; },
+  }) : first;
+  const touched = new Set();
+  const norm = (k, p) => {
+    switch (k) {
+      case 'speed': return speedOf(p);
+      case 'pitch': return semisOf(p);
+      case 'crowdVolume': return crowdLevel(p);
+      case 'xfadeTime': return xfadeSecsOf(p);
+      case 'autoPlay': case 'crossfade': case 'loop': return !!p[k];
+      case 'color': return p.color || DEFAULT_COLOR;
+      default: return Number(p[k]) || 0;
+    }
+  };
+  const mixed = (k) => G && !touched.has(k) && pads.some((p) => norm(k, p) !== norm(k, first));
+  ctx = ctx || { sid: ui.view, itemId: currentSetlist().items.find((i) => i.padId === first.id)?.id };
+  ui.editingPadId = first.id;
   ui.editorCtx = ctx;
   const d = $('#editor');
-  const maxStart = Math.max(0.1, (pad.duration || 0) - 0.5).toFixed(1);
+  const maxStart = Math.max(0.1, Math.min(...pads.map((p) => p.duration || 0)) - 0.5).toFixed(1);
   const range = (name, min, max, step, value) =>
     `<input type="range" name="${name}" min="${min}" max="${max}" step="${step}" value="${value}"><output data-out="${name}"></output>`;
-  const used = setlistsUsing(pad.id);
-  const sharing = padsSharing(pad).length;
+  const used = setlistsUsing(first.id);
+  const sharing = padsSharing(first).length;
   const inSeveral = used.length > 1;
+  const anyLive = () => pads.some((p) => audio.voices.has(p.id));
 
   d.innerHTML = `
     <form method="dialog">
       <div class="dlg-head">
-        <strong>Editar pad</strong>
+        <strong>${G ? `Editar ${pads.length} pads` : 'Editar pad'}</strong>
         <button class="btn" value="close">Fechar</button>
       </div>
       <div class="dlg-body compact">
-        <label class="field"><span>Nome</span><input name="name" value="${esc(pad.name)}" autocomplete="off"></label>
+        ${G ? `<div class="group-note">As alterações aplicam-se aos ${pads.length} pads: ${pads.map((p) => esc(p.name)).join(' · ')}</div>`
+          : `<label class="field"><span>Nome</span><input name="name" value="${esc(pad.name)}" autocomplete="off"></label>`}
         <div class="field"><span>Cor</span><div class="swatches">
-          ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
+          ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${!mixed('color') && pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
         <label class="field" title="Modo Público (toque no pad a tocar): os graves mantêm-se e os médios e agudos descem, para abrir espaço às vozes do público. Mais à esquerda = desce mais."><span>Público</span>${range('crowdVolume', 3, 100, 1, Math.round(crowdLevel(pad) * 100))}</label>
@@ -2688,55 +2715,66 @@ function openEditor(padId, ctx) {
         </div>
         <div class="field auto-row">
           <label class="inline" title="Este pad começa sozinho quando a música anterior da setlist termina (ou faz fade-out)">
-            <input type="checkbox" name="autoPlay" ${pad.autoPlay ? 'checked' : ''}> Arrancar sozinho</label>
+            <input type="checkbox" name="autoPlay" ${pad.autoPlay && !mixed('autoPlay') ? 'checked' : ''}> Arrancar sozinho</label>
           <span class="inline grow"><span class="lbl">Intervalo</span>${range('autoGap', 0, 30, 1, pad.autoGap || 0)}</span>
         </div>
         <div class="field auto-row">
           <label class="inline" title="Este pad entra por cima da música que está a tocar, com cross-fade (potência constante). Com “Arrancar sozinho”, entra antes do fim da anterior.">
-            <input type="checkbox" name="crossfade" ${pad.crossfade ? 'checked' : ''}> Cross-fade</label>
+            <input type="checkbox" name="crossfade" ${pad.crossfade && !mixed('crossfade') ? 'checked' : ''}> Cross-fade</label>
           <span class="inline grow"><span class="lbl">Duração</span>${range('xfadeTime', 1, 12, 0.5, xfadeSecsOf(pad))}</span>
         </div>
         <label class="field"><span>Início</span>${range('startTime', 0, maxStart, 0.1, pad.startTime)}</label>
         <div class="field"><span></span><div class="inline">
-          <button type="button" class="btn sm" data-ed="usepos">Usar posição atual</button>
+          ${G ? '' : '<button type="button" class="btn sm" data-ed="usepos">Usar posição atual</button>'}
           <button type="button" class="btn sm" data-ed="zero">0:00</button>
-          <label class="inline loop-lbl"><input type="checkbox" name="loop" ${pad.loop ? 'checked' : ''}> Repetir (loop)</label>
+          <label class="inline loop-lbl"><input type="checkbox" name="loop" ${pad.loop && !mixed('loop') ? 'checked' : ''}> Repetir (loop)</label>
         </div></div>
         <label class="field"><span>Fade-in</span>${range('fadeIn', 0, 10, 0.5, pad.fadeIn)}</label>
         <label class="field"><span>Fade-out</span>${range('fadeOut', 0, 10, 0.5, pad.fadeOut)}</label>
-        <div class="info-line">${fmt(pad.duration)}${pad.fileSize ? ` · ${mb(pad.fileSize)}` : ''} · Setlists: ${used.map((s) => esc(s.name)).join(', ')}${sharing ? ` · música partilhada com ${sharing} pad(s)` : ''}</div>
+        ${G ? `<div class="info-line">${pads.length} pads · ${fmtTotal(pads.reduce((s, p) => s + (p.duration || 0), 0))} de música</div>`
+          : `<div class="info-line">${fmt(pad.duration)}${pad.fileSize ? ` · ${mb(pad.fileSize)}` : ''} · Setlists: ${used.map((s) => esc(s.name)).join(', ')}${sharing ? ` · música partilhada com ${sharing} pad(s)` : ''}</div>`}
         <div class="row-btns">
-          <button type="button" class="btn" data-ed="replace" ${audio.voices.has(pad.id) ? 'disabled' : ''}
-            title="Não disponível enquanto este pad está a tocar">Substituir música…</button>
+          ${G ? '' : `<button type="button" class="btn" data-ed="replace" ${audio.voices.has(pad.id) ? 'disabled' : ''}
+            title="Não disponível enquanto este pad está a tocar">Substituir música…</button>`}
           <button type="button" class="btn" data-ed="moveto">Mover para setlist…</button>
           <button type="button" class="btn" data-ed="addto">Copiar para setlist…</button>
         </div>
-        <div class="row-btns">
+        ${G ? `<div class="row-btns">
+          <button type="button" class="btn danger" data-ed="gremove">Retirar desta setlist</button>
+        </div>` : `<div class="row-btns">
           <button type="button" class="btn danger" data-ed="remove" ${audio.voices.has(pad.id) ? 'disabled' : ''}
             title="Não disponível enquanto este pad está a tocar">${inSeveral ? 'Remover desta setlist' : 'Apagar pad'}</button>
           ${inSeveral ? `<button type="button" class="btn danger" data-ed="deleteall" ${audio.voices.has(pad.id) ? 'disabled' : ''}
             title="Não disponível enquanto este pad está a tocar">Apagar de todas</button>` : ''}
-        </div>
+        </div>`}
       </div>
     </form>`;
 
   const form = d.querySelector('form');
   const outputs = () => {
-    d.querySelector('[data-out="volume"]').textContent = Math.round(pad.volume * 100) + '%';
-    d.querySelector('[data-out="crowdVolume"]').textContent = `médios ${Math.round(crowdEq(pad).mid)} dB`;
-    d.querySelector('[data-out="speed"]').textContent = Math.round((pad.speed || 1) * 100) + '%';
+    const out = (k, txt) => { d.querySelector(`[data-out="${k}"]`).textContent = mixed(k) ? 'vários' : txt; };
+    out('volume', Math.round(pad.volume * 100) + '%');
+    out('crowdVolume', `médios ${Math.round(crowdEq(pad).mid)} dB`);
+    out('speed', Math.round((pad.speed || 1) * 100) + '%');
     const pt = Number(pad.pitch) || 0;
-    d.querySelector('[data-out="pitch"]').textContent = pt > 0 ? '+' + pt : String(pt);
-    d.querySelector('[data-out="startTime"]').textContent = fmt(pad.startTime);
-    d.querySelector('[data-out="fadeIn"]').textContent = Number(pad.fadeIn).toFixed(1) + ' s';
-    d.querySelector('[data-out="fadeOut"]').textContent = Number(pad.fadeOut).toFixed(1) + ' s';
-    d.querySelector('[data-out="autoGap"]').textContent = (pad.autoGap || 0) + ' s';
-    d.querySelector('[name="autoGap"]').disabled = !pad.autoPlay || !!pad.crossfade; // com cross-fade não há intervalo
-    d.querySelector('[data-out="xfadeTime"]').textContent = xfadeSecsOf(pad) + ' s';
-    d.querySelector('[name="xfadeTime"]').disabled = !pad.crossfade;
+    out('pitch', pt > 0 ? '+' + pt : String(pt));
+    out('startTime', fmt(pad.startTime));
+    out('fadeIn', Number(pad.fadeIn).toFixed(1) + ' s');
+    out('fadeOut', Number(pad.fadeOut).toFixed(1) + ' s');
+    out('autoGap', (pad.autoGap || 0) + ' s');
+    out('xfadeTime', xfadeSecsOf(pad) + ' s');
+    // Caixas com valores diferentes entre os pads: estado "misto" (traço) até lhes tocares
+    for (const k of ['autoPlay', 'crossfade', 'loop']) {
+      const cb = d.querySelector(`[name="${k}"]`);
+      if (cb) cb.indeterminate = mixed(k);
+    }
+    const ap = mixed('autoPlay') ? pads.some((p) => p.autoPlay) : pad.autoPlay;
+    const xf = mixed('crossfade') ? pads.some((p) => p.crossfade) : pad.crossfade;
+    d.querySelector('[name="autoGap"]').disabled = !ap || (!!xf && !mixed('crossfade')); // com cross-fade não há intervalo
+    d.querySelector('[name="xfadeTime"]').disabled = !xf;
     syncLock();
   };
-  const live = () => audio.voices.get(pad.id);
+  const live = () => (G ? anyLive() : audio.voices.get(pad.id));
   // Velocidade e tom só mudam com este pad parado (a versão em memória é calculada antes de tocar).
   const syncLock = () => {
     const locked = !!live();
@@ -2744,7 +2782,7 @@ function openEditor(padId, ctx) {
       const grp = d.querySelector(sel);
       if (!grp) continue;
       grp.classList.toggle('locked', locked);
-      grp.title = locked ? 'Para mudar a velocidade e o tom, pára primeiro este pad' : '';
+      grp.title = locked ? (G ? 'Um dos pads está a tocar: pára-o para mudar velocidade e tom' : 'Para mudar a velocidade e o tom, pára primeiro este pad') : '';
       grp.querySelectorAll('input, button').forEach((x) => { x.disabled = locked; });
     }
     const rb = d.querySelector('[data-ed="resetfx"]');
@@ -2755,7 +2793,8 @@ function openEditor(padId, ctx) {
   const prepSoon = () => {
     clearTimeout(prepT);
     prepT = setTimeout(() => {
-      if (!live() && needsFx(speedOf(pad), semisOf(pad))) prepareBuffer(pad.fileId, speedOf(pad), semisOf(pad)).catch(() => {});
+      if (live()) return;
+      for (const p of pads) if (needsFx(speedOf(p), semisOf(p))) prepareBuffer(p.fileId, speedOf(p), semisOf(p)).catch(() => {});
     }, 900);
   };
   d._syncLock = syncLock;
@@ -2763,9 +2802,11 @@ function openEditor(padId, ctx) {
   const onField = (e) => {
     const t = e.target;
     if (!t.name) return;
+    touched.add(t.name);
+    if (t.name === 'speed' || t.name === 'pitch') touched.add(t.name);
     switch (t.name) {
       case 'name': pad.name = t.value; break;
-      case 'volume': pad.volume = Number(t.value) / 100; updateLiveVolume(pad); break;
+      case 'volume': pad.volume = Number(t.value) / 100; pads.forEach(updateLiveVolume); break;
       case 'speed':
         if (live()) { t.value = Math.round((pad.speed || 1) * 100); return; }
         pad.speed = Number(t.value) / 100;
@@ -2783,7 +2824,7 @@ function openEditor(padId, ctx) {
       case 'autoGap': pad.autoGap = Number(t.value); break;
       case 'crossfade': pad.crossfade = t.checked; break;
       case 'xfadeTime': pad.xfadeTime = Number(t.value); break;
-      case 'crowdVolume': pad.crowdVolume = Number(t.value) / 100; updateLiveVolume(pad); break;
+      case 'crowdVolume': pad.crowdVolume = Number(t.value) / 100; pads.forEach(updateLiveVolume); break;
       case 'fadeOut': pad.fadeOut = Number(t.value); break;
       default: return;
     }
@@ -2801,6 +2842,7 @@ function openEditor(padId, ctx) {
     const sw = e.target.closest('[data-color]');
     if (sw) {
       pad.color = sw.dataset.color;
+      touched.add('color');
       d.querySelectorAll('.swatch').forEach((x) => x.classList.toggle('sel', x === sw));
       save(); render();
       return;
@@ -2811,6 +2853,7 @@ function openEditor(padId, ctx) {
     const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
     const stepFx = (kind, delta) => {
       if (live()) { toast('Para mudar a velocidade e o tom, pára primeiro este pad.'); return; }
+      touched.add(kind === 'speed' ? 'speed' : 'pitch');
       if (kind === 'speed') {
         pad.speed = clamp(Math.round((pad.speed || 1) * 100) + delta, 50, 150) / 100;
         form.elements.speed.value = Math.round(pad.speed * 100);
@@ -2830,6 +2873,7 @@ function openEditor(padId, ctx) {
         if (live()) return;
         pad.speed = 1; form.elements.speed.value = 100;
         pad.pitch = 0; form.elements.pitch.value = 0;
+        touched.add('speed'); touched.add('pitch');
         outputs(); save(); render();
         break;
       case 'usepos': {
@@ -2841,6 +2885,7 @@ function openEditor(padId, ctx) {
         break;
       }
       case 'zero':
+        touched.add('startTime');
         pad.startTime = 0;
         form.elements.startTime.value = 0;
         outputs(); save(); render();
@@ -2851,10 +2896,16 @@ function openEditor(padId, ctx) {
         $('#replace-input').click();
         break;
       case 'moveto':
+        if (G) { pickSetlist(`Mover ${pads.length} pads para:`, ctx.sid, (t) => { bulkMove(selectedItems(), setlistById(ctx.sid), t); d.close(); }); break; }
         pickSetlist('Mover para a setlist:', ctx.sid, (t) => { moveItem(ctx.sid, ctx.itemId, t.id); d.close(); });
         break;
       case 'addto':
+        if (G) { pickSetlist(`Copiar ${pads.length} pads para (os mesmos pads — alterações valem em todas):`, ctx.sid, (t) => { bulkCopy(selectedItems(), t); d.close(); }); break; }
         pickSetlist('Copiar para setlist (o mesmo pad — alterações valem em todas):', ctx.sid, (t) => { addToSetlist(t.id, pad.id); openEditor(pad.id, ctx); });
+        break;
+      case 'gremove':
+        d.close();
+        bulkRemove(selectedItems(), setlistById(ctx.sid));
         break;
       case 'remove':
         if (audio.voices.has(pad.id)) { toast('Para apagar este pad, primeiro pára a música.'); break; }
@@ -2889,23 +2940,11 @@ function selectedItems() {
   return s ? s.items.filter((i) => ui.selected && ui.selected.has(i.id)) : [];
 }
 
-/** Ações para todos os pads selecionados. */
+/** Pads selecionados: abre o mesmo editor de um pad, aplicado a todos. */
 function openBulkMenu() {
-  const s = currentSetlist();
   const items = selectedItems();
-  if (!s || !items.length) return;
-  const n = items.length;
-  const label = `${n} ${n === 1 ? 'pad selecionado' : 'pads selecionados'}`;
-  showSheet(label, [
-    { label: 'Copiar para setlist…', fn: () => pickSetlist(`Copiar ${n} pad(s) para (os mesmos pads — alterações valem em todas):`, s.id, (t) => bulkCopy(items, t)) },
-    { label: 'Mover para setlist…', fn: () => pickSetlist(`Mover ${n} pad(s) para:`, s.id, (t) => bulkMove(items, s, t)) },
-    { label: 'Mudar a cor…', fn: () => showSheet(`Cor para ${n} pad(s):`, COLOR_KEYS.map((k) => ({
-      label: COLOR_NAMES[k] || k,
-      fn: () => { for (const it of items) { const p = padById(it.padId); if (p) p.color = k; } save(); render(); toast(`Cor mudada em ${n} pad(s).`); },
-    }))) },
-    { label: 'Retirar desta setlist…', danger: true, fn: () => bulkRemove(items, s) },
-    { label: 'Limpar seleção', fn: () => { ui.selected = new Set(); render(); } },
-  ]);
+  if (!items.length) return;
+  openEditor(items[0].padId, { sid: ui.view, itemId: items[0].id }, items);
 }
 
 function bulkCopy(items, to) {
@@ -3014,7 +3053,7 @@ function helpHTML() {
       ['Separadores', 'Setlists, com nº de músicas e duração. A luz verde no separador mostra onde está a tocar.'],
       ['− ▦ +', 'Tamanho dos pads.'],
       ['🔊', 'Volume geral.'],
-      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores. O círculo no canto de cada pad seleciona vários: com pads selecionados, tocar num deles (ou em “Opções…”) abre as ações para todos (copiar, mover, cor, retirar).'],
+      ['✎ Editar', 'Modo edição: toque abre o editor; manter e arrastar muda a ordem dos pads e dos separadores. O círculo no canto de cada pad seleciona vários: com pads selecionados, tocar num deles (ou em “Opções…”) abre o mesmo editor de um pad, aplicado a todos (o que difere aparece como “vários”), com mover, copiar e retirar.'],
       ['⟳ Atualizar', 'Aparece quando há uma versão nova (só atualiza com nada a tocar).'],
     ]),
     sec('Gestos', [

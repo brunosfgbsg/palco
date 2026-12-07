@@ -154,8 +154,11 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - No modo **✎ Editar**, cada pad tem um **círculo** no canto superior esquerdo: toca nele para selecionar/desselecionar
   (o pad fica com contorno verde). Por cima dos pads, uma barra diz quantos estão selecionados, com **Todos** e
   **Limpar seleção**.
-- Com pads selecionados, **tocar num pad selecionado** (ou no botão **Opções…** da barra) abre as ações para todos: **Copiar para setlist…**, **Mover para
-  setlist…** (também para uma setlist nova), **Mudar a cor…**, **Retirar desta setlist…** e **Limpar seleção**.
+- Com pads selecionados, **tocar num pad selecionado** (ou no botão **Opções…** da barra) abre o **mesmo editor de um
+  pad**, aplicado a todos (v1.2.7): cada definição que mudares (cor, volume, Público, velocidade, tom, auto-play,
+  cross-fade, início, loop, fades) passa a valer para todos. O que difere entre eles aparece como **“vários”** (ou uma
+  caixa com traço) até lhe tocares. No fundo: **Mover para setlist…**, **Copiar para setlist…** e **Retirar desta
+  setlist**. Nome, “Substituir música” e “Usar posição atual” não aparecem (são de um pad só).
   Enquanto houver pads selecionados, tocar num pad **não** selecionado não abre nada (o círculo junta-o à seleção;
   arrastar continua a funcionar). Sem seleção, o toque abre o editor desse pad, como sempre. Seleção a laranja.
 - Regras: copiar/mover não repete um pad que já esteja na setlist de destino; mover o pad que está a tocar leva a

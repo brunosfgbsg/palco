@@ -1079,3 +1079,7 @@ main.swiping > * { visibility: hidden; }
 .reordering .grid .pad.selected { outline: 3px solid var(--orange); outline-offset: 0; box-shadow: 0 0 0 1px rgba(255,159,10,.4), 0 0 14px rgba(255,159,10,.4); }
 .sel-bar.has { border-color: rgba(255,159,10,.6); background: rgba(255,159,10,.1); }
 .sel-bar .btn.sel-opts { background: var(--orange); border-color: var(--orange); color: #2b1a00; font-weight: 700; }
+
+/* Editor aplicado a vários pads */
+.group-note { font-size: 13px; color: var(--muted); padding: 8px 10px; border: 1px solid rgba(255,159,10,.5);
+  background: rgba(255,159,10,.08); border-radius: 8px; line-height: 1.35; }
