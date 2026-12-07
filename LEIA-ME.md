@@ -10,6 +10,8 @@ velocidade e tom e auto-play. Funciona offline depois de instalada.
 |---|---|
 | `index.html` | Estrutura da página |
 | `styles.css` | Aspeto (tema escuro, pensado para palco) |
+| `PROJETO.md` | Documento de projeto (decisões, convenções, arquitetura) — para continuar o desenvolvimento |
+| `tools/` | Scripts: verificar, subir versão e publicar |
 | `signalsmith-stretch.js` | Biblioteca Signalsmith Stretch (MIT) — velocidade e tom com alta qualidade |
 | `app.js` | Toda a lógica: áudio, pads, setlists, armazenamento |
 | `pitch-worklet.js` | Antigo processador de tom em tempo real (já não é usado) |
