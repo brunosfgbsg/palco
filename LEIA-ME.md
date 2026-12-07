@@ -47,8 +47,9 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   Ficheiros (iPad) ou do Finder (Mac). Cada música passa a ser um pad da setlist aberta. O pad “+” não conta
   para o número de músicas, não se move nas reordenações e não tem toque longo. No Mac também podes arrastar ficheiros. Reimportar uma música que já existe usa o mesmo pad.
 - **Só toca um pad de cada vez.** Toque num pad: começa logo e o anterior termina de imediato.
-  Toque no que está a tocar: **modo Público** — o volume baixa (25% por omissão, ajustável no editor em “Público”)
-  para o público cantar; o pad fica verde esbatido com a etiqueta **Público**. Outro toque volta ao volume normal.
+  Toque no que está a tocar: **modo Público** — abre espaço às vozes do público: os graves (bombo, baixo)
+  mantêm-se e os médios e agudos (coros, guitarras, teclados, pratos) descem (−12 dB por omissão, ajustável no editor
+  em “Público”); o pad fica verde esbatido com a etiqueta **Público**. Outro toque volta ao som normal.
   As duas transições demoram meio segundo. O fade-out passa a ser só no ◣; tocar no pad durante o fade-out
   **reverte-o** (o volume volta ao que estava). Para cortar de imediato: ■, ou ◣ outra vez durante o fade.
   Um duplo toque rápido sem querer (menos de 0,7 s) conta só como um toque — também no ◣.

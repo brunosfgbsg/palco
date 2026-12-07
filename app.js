@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 78;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.1';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 79;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.2';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -701,13 +701,21 @@ function unlockAudio(e) {
   } catch {}
 
   for (let i = 0; i < POOL_SIZE; i++) {
-    // fonte (nova a cada arranque) → entrada fixa → [tom] → volume do pad → volume geral
+    // fonte (nova a cada arranque) → entrada → equalizador do modo Público → volume do pad → geral.
+    // O equalizador são 2 filtros nativos do iPad (leves e estáveis); fora do modo Público estão
+    // a 0 dB, ou seja, não mexem no som.
     const input = audio.ctx.createGain();
+    const shelfMid = audio.ctx.createBiquadFilter();   // tudo acima de ~250 Hz (médios e agudos)
+    shelfMid.type = 'highshelf'; shelfMid.frequency.value = 250; shelfMid.gain.value = 0;
+    const shelfHi = audio.ctx.createBiquadFilter();    // um pouco mais nos agudos (pratos, brilho)
+    shelfHi.type = 'highshelf'; shelfHi.frequency.value = 6000; shelfHi.gain.value = 0;
     const gain = audio.ctx.createGain();
     gain.gain.value = 0;
-    input.connect(gain);
+    input.connect(shelfMid);
+    shelfMid.connect(shelfHi);
+    shelfHi.connect(gain);
     gain.connect(audio.master);
-    audio.pool.push({ input, source: input, pitch: null, routedPitch: false, gain, voice: null });
+    audio.pool.push({ input, shelfMid, shelfHi, source: shelfHi, pitch: null, routedPitch: false, gain, voice: null });
   }
   audio.ctx.resume().catch(() => {});
   requestWakeLock();
@@ -933,6 +941,7 @@ async function playPad(pad, sid = null, opts = {}) {
   try {
     if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
     applyPitch(voice, pad);
+    applyCrowdEq(voice, pad, 0);       // saída reutilizada: equalizador normal (ou Público, ao retomar)
     const g = slot.gain.gain;
     setGain(g, 0);
     startSource(voice, voice.seekTo);
@@ -1219,12 +1228,40 @@ const currentVoice = () => {
 /** Volume do modo Público deste pad (fração do volume normal). */
 const crowdLevel = (pad) => clamp(pad && pad.crowdVolume != null ? Number(pad.crowdVolume) : CROWD_DEFAULT, 0, 1);
 
-/** Volume que o pad deve ter agora (normal, ou reduzido no modo Público). */
-const targetVolume = (v, pad) => (pad ? pad.volume : 1) * (v && v.crowd ? crowdLevel(pad) : 1);
+/**
+ * Modo Público "abrir espaço": em vez de baixar tudo por igual, os graves (bombo, baixo)
+ * ficam quase intactos — o ritmo e a energia continuam — e os médios e agudos (coros,
+ * guitarras, teclados, pratos) descem, deixando espaço para as vozes do público.
+ * A barra "Público" do editor diz quanto descem os médios (25% ≈ −12 dB).
+ */
+function crowdEq(pad) {
+  const c = Math.max(0.03, crowdLevel(pad));
+  const mid = 20 * Math.log10(c);            // dB acima de ~250 Hz
+  return { mid, hi: mid * 0.25, level: 1 - (1 - c) * 0.3 }; // agudos ainda um pouco mais; graves ~−2 dB
+}
+
+/** Volume que o pad deve ter agora (normal, ou com o modo Público). */
+const targetVolume = (v, pad) => (pad ? pad.volume : 1) * (v && v.crowd ? crowdEq(pad).level : 1);
+
+/** Põe o equalizador da saída no modo Público (ou normal), com transição de `secs`. */
+function applyCrowdEq(v, pad, secs) {
+  const s = v && v.slot;
+  if (!s || !s.shelfMid || !audio.ctx) return;
+  const eq = v.crowd ? crowdEq(pad) : { mid: 0, hi: 0 };
+  const t = audio.ctx.currentTime;
+  for (const [node, db] of [[s.shelfMid, eq.mid], [s.shelfHi, eq.hi]]) {
+    const p = node.gain;
+    try {
+      p.cancelScheduledValues(0);
+      p.setValueAtTime(p.value, t);
+      if (secs > 0) p.linearRampToValueAtTime(db, t + secs); else p.setValueAtTime(db, t);
+    } catch { p.value = db; }
+  }
+}
 
 /**
- * Modo Público: um toque no pad a tocar baixa o volume (para o público cantar);
- * outro toque volta ao volume normal. Transição de meio segundo nos dois sentidos.
+ * Modo Público: um toque no pad a tocar "abre espaço" para o público cantar; outro toque
+ * volta ao som normal. Transição de meio segundo nos dois sentidos.
  */
 function toggleCrowd(v) {
   if (!v || v.stopping || v.preparing || !audio.ctx || audio.voices.get(v.padId) !== v) return;
@@ -1234,7 +1271,10 @@ function toggleCrowd(v) {
   if (!v.paused) {
     setGain(g, g.value);                // parte do volume deste instante (mesmo a meio de um fade-in)
     ramp(g, targetVolume(v, pad), CROWD_RAMP);
+    applyCrowdEq(v, pad, CROWD_RAMP);
     v.fadeUntil = audio.ctx.currentTime + CROWD_RAMP;
+  } else {
+    applyCrowdEq(v, pad, 0);
   }
   render();
 }
@@ -1342,6 +1382,7 @@ function updateLiveVolume(pad) {
   if (audio.ctx.currentTime < v.fadeUntil) return;
   const g = v.slot.gain.gain;
   setGain(g, targetVolume(v, pad));
+  if (v.crowd) applyCrowdEq(v, pad, 0.1);
 }
 
 function setMasterVolume(value) {
@@ -2395,7 +2436,7 @@ function openEditor(padId, ctx) {
           ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
-        <label class="field" title="Volume quando tocas no pad a tocar (para o público cantar), em % do volume do pad"><span>Público</span>${range('crowdVolume', 0, 100, 1, Math.round(crowdLevel(pad) * 100))}</label>
+        <label class="field" title="Modo Público (toque no pad a tocar): os graves mantêm-se e os médios e agudos descem, para abrir espaço às vozes do público. Mais à esquerda = desce mais."><span>Público</span>${range('crowdVolume', 3, 100, 1, Math.round(crowdLevel(pad) * 100))}</label>
         <div class="field fx-row">
           <span class="inline grow spd-group"><span class="lbl">Velocidade</span>
             <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
@@ -2440,7 +2481,7 @@ function openEditor(padId, ctx) {
   const form = d.querySelector('form');
   const outputs = () => {
     d.querySelector('[data-out="volume"]').textContent = Math.round(pad.volume * 100) + '%';
-    d.querySelector('[data-out="crowdVolume"]').textContent = Math.round(crowdLevel(pad) * 100) + '%';
+    d.querySelector('[data-out="crowdVolume"]').textContent = `médios ${Math.round(crowdEq(pad).mid)} dB`;
     d.querySelector('[data-out="speed"]').textContent = Math.round((pad.speed || 1) * 100) + '%';
     const pt = Number(pad.pitch) || 0;
     d.querySelector('[data-out="pitch"]').textContent = pt > 0 ? '+' + pt : String(pt);
@@ -2596,7 +2637,7 @@ function helpHTML() {
   return [
     sec('Pads', [
       ['Toque', 'Toca a música. A que estava a tocar pára de imediato.'],
-      ['Toque no pad a tocar', '<b>Modo Público</b>: o volume baixa (para o público cantar). Outro toque volta ao normal.'],
+      ['Toque no pad a tocar', '<b>Modo Público</b>: os graves (bombo, baixo) mantêm-se e os médios e agudos descem, abrindo espaço às vozes do público. Outro toque volta ao normal.'],
       ['Toque no pad em pausa', 'Retoma no ponto onde parou.'],
       ['Toque durante o fade-out', 'Reverte o fade: o volume volta ao que estava e a música continua.'],
       ['Toque num pad âmbar', 'A mesma música está a tocar noutra setlist: vai até ela.'],
