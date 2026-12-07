@@ -1083,3 +1083,24 @@ main.swiping > * { visibility: hidden; }
 /* Editor aplicado a vários pads */
 .group-note { font-size: 13px; color: var(--muted); padding: 8px 10px; border: 1px solid rgba(255,159,10,.5);
   background: rgba(255,159,10,.08); border-radius: 8px; line-height: 1.35; }
+
+/* Janelas (editor, Definições, importar…): cabem sempre no ecrã visível, também no iPhone
+   (barras do Safari e zona da hora/notch). O cabeçalho fica fixo e só o conteúdo faz scroll. */
+dialog {
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
+  margin-top: max(12px, calc(env(safe-area-inset-top) + 12px));
+}
+@supports not (height: 100dvh) {
+  dialog { max-height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px); }
+}
+dialog > form { display: flex; flex-direction: column; max-height: inherit; }
+dialog > form > .dlg-head { flex: none; }
+dialog > form > .dlg-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; -webkit-overflow-scrolling: touch; }
+dialog > form > .imp-bar, dialog > form > .imp-foot { flex: none; }
+#settings .dlg-body { height: auto; }
+#settings > form { height: min(640px, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)); }
+#import .imp-list { max-height: none; }
+
+/* Aviso (toast) como "popover": aparece por cima das janelas abertas */
+#toast[popover] { inset: auto; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); margin: 0; color: var(--text); overflow: visible; width: max-content; }
+#toast[popover]:not(:popover-open) { display: none; }

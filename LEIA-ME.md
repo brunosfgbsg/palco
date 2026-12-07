@@ -84,7 +84,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **⋯**: dois separadores — **Instruções** (toques nos pads, cores e sinais, controlos e gestos) e **Definições**, com três partes — **Definições** (opções de ligar/desligar,
   p. ex. **luz ao ritmo da música**: a luz do pad que está a tocar e o halo ficam mais fortes nos momentos intensos;
   desligada por omissão), **Ações** (verificar atualizações, cor padrão para todos, limpar PLAYED em todas as setlists)
-  e **Informação** (versão, músicas guardadas, espaço usado, diagnóstico de áudio).
+  e **Informação** (versão, músicas guardadas, espaço usado, diagnóstico de áudio). A janela fica aberta enquanto usas os
+  botões; fecha em **Fechar** ou tocando fora dela.
 
 ## Músicas e espaço
 - Cada música é guardada **uma única vez** (cópia do ficheiro original, mesmo tamanho).

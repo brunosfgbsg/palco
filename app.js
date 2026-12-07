@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 84;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.7';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 85;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.8';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -83,6 +83,8 @@ function toast(msg, ms = 2600) {
   // sempre acima da barra de baixo (que no iPhone na vertical ocupa duas linhas)
   const bar = document.querySelector('.transport');
   if (bar) t.style.bottom = (bar.getBoundingClientRect().height + 12) + 'px';
+  // Por cima de tudo, também das janelas abertas (Definições, editor…): camada superior do browser
+  if (t.showPopover) { try { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch {} }
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);
@@ -3160,12 +3162,13 @@ async function openMenu() {
   };
   showTab('set'); // abre sempre em Definições
   d.onclick = (e) => {
+    if (e.target === d) { d.close(); return; } // toque fora da janela: fecha
     const tb = e.target.closest('[data-tab]');
     if (tb) { showTab(tb.dataset.tab); return; }
     const b = e.target.closest('[data-set]');
     if (!b) return;
     switch (b.dataset.set) {
-      case 'update': d.close(); checkForUpdate(true); break;
+      case 'update': checkForUpdate(true); break; // o resultado aparece por cima; as Definições ficam abertas
       case 'color':
         state.pads.forEach((p) => { p.color = DEFAULT_COLOR; });
         save(); render(); toast('Todos os pads na cor padrão.');
