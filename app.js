@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 77;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.0';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 78;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.1';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2119,8 +2119,13 @@ function updateArmed() {
       svg._w = w; svg._h = h;
     }
     const frac = soon ? clamp(1 - secs / ARM_WINDOW, 0, 1) : 0;
+    // Pad acabado de desenhar (o ecrã é redesenhado, p. ex. quando a música anterior acaba):
+    // pôr o contorno logo na posição certa, sem animação — senão parecia recomeçar do zero.
+    const fresh = !ring._shown;
+    if (fresh) ring.style.transition = 'none';
     ring.style.strokeDasharray = `${(frac * 100).toFixed(2)} 100`;
     ring.style.opacity = frac > 0.002 ? 1 : 0;
+    if (fresh) { void ring.getBoundingClientRect(); ring.style.transition = ''; ring._shown = true; }
   }
 }
 
