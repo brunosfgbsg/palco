@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 76;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.1.9';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 77;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.2.0';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -1959,7 +1959,7 @@ function tileHTML(item, index, s) {
           <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
         </div>
         <div class="bar"><div class="fill" ${v ? `data-fill="${p.id}"` : ''}></div></div>
-        ${armed ? '<div class="arm-bar"><div class="arm-fill" data-armfill></div></div>' : ''}
+        ${armed ? '<svg class="arm-ring" aria-hidden="true"><rect pathLength="100" data-armring></rect></svg>' : ''}
       </div>
     </button>`;
 }
@@ -2102,9 +2102,26 @@ function updateArmed() {
   const soon = secs != null && secs <= ARM_WINDOW;
   tile.classList.toggle('imminent', soon);
   const tag = tile.querySelector('[data-armtag]');
-  const fill = tile.querySelector('[data-armfill]');
+  const ring = tile.querySelector('[data-armring]');
   if (tag) tag.textContent = soon ? (secs < 0.5 ? 'a arrancar' : `arranca em ${Math.ceil(secs)} s`) : 'a seguir';
-  if (fill) fill.style.width = (soon ? clamp(1 - secs / ARM_WINDOW, 0, 1) * 100 : 0) + '%';
+  if (ring) {
+    // Contorno do pad a encher: começa no canto superior esquerdo e anda no sentido dos
+    // ponteiros do relógio; fecha a volta no instante do arranque.
+    const svg = ring.ownerSVGElement;
+    const w = tile.clientWidth, h = tile.clientHeight;
+    if (svg._w !== w || svg._h !== h) {
+      const rad = parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 12;
+      const sw = 4, inset = sw / 2;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      ring.setAttribute('x', inset); ring.setAttribute('y', inset);
+      ring.setAttribute('width', Math.max(0, w - sw)); ring.setAttribute('height', Math.max(0, h - sw));
+      ring.setAttribute('rx', Math.max(0, rad - inset)); ring.setAttribute('ry', Math.max(0, rad - inset));
+      svg._w = w; svg._h = h;
+    }
+    const frac = soon ? clamp(1 - secs / ARM_WINDOW, 0, 1) : 0;
+    ring.style.strokeDasharray = `${(frac * 100).toFixed(2)} 100`;
+    ring.style.opacity = frac > 0.002 ? 1 : 0;
+  }
 }
 
 // ---------- Toque / toque longo ----------
@@ -2591,7 +2608,7 @@ function helpHTML() {
       ['Vermelho', 'A preparar a música: um instante; com velocidade ou tom alterados, uns segundos (mostra a %).'],
       ['Âmbar (só a luz)', 'Cópia da música que está a tocar noutro sítio.'],
       ['Branco a respirar', '<b>A seguir</b>: vai arrancar sozinho (auto-play).'],
-      ['Laranja + contagem', 'Arranca em N s; a barra no topo enche até ao arranque.'],
+      ['Laranja + contagem', 'Arranca em N s; o contorno do pad enche (sentido dos ponteiros do relógio) até ao arranque.'],
       ['▶ no número', 'É o próximo da setlist.'],
       ['PLAYED', 'Já tocou nesta sessão.'],
       ['⤨ 4s', 'O pad entra com cross-fade (4 s).'],

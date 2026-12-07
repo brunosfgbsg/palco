@@ -63,8 +63,8 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 - **Auto-play** é uma opção de cada pad (no editor, desligada por omissão): se ativa, o pad arranca sozinho quando a
   música anterior da setlist termina — sozinha ou com fade-out (◣ ou toque no pad) — após o intervalo escolhido
   (padrão 1 s). O ■ Parar não dispara o auto-play. O pad mostra “AUTO”. Quando é o próximo e vai mesmo arrancar sozinho, o pad inteiro brilha e “respira” devagar
-  (“a seguir”); nos últimos 15 s respira mais depressa, em laranja, mostra “arranca em N s” e uma barra no topo enche
-  até ao arranque (inclui o intervalo e um fade-out em curso).
+  (“a seguir”); nos últimos 15 s respira mais depressa, em laranja, mostra “arranca em N s” e o contorno do pad enche,
+  no sentido dos ponteiros do relógio a partir do canto superior esquerdo, até ao arranque (inclui o intervalo e um fade-out em curso).
 - **Toque longo** num pad (ou clique direito no Mac): editor, num só ecrã (sem scroll).
   - Nome, cor (uma linha), volume.
   - **Velocidade** (50–150 %, mantém o tom) e **Tom** (−12 a +12 meios-tons, mantém a velocidade) — na mesma linha,

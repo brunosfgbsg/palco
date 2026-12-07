@@ -829,8 +829,9 @@ body.reordering .tab.sl:nth-child(2n):not(.lifted) { animation-delay: -.17s; }
 @media (max-width: 600px) {
   .transport .timeline { flex-basis: 100%; }
 }
-.spd-group.locked { opacity: .4; }
-.spd-group.locked input, .spd-group.locked .step { cursor: not-allowed; }
+.spd-group.locked, .pit-group.locked { opacity: .4; }
+.spd-group.locked input, .spd-group.locked .step, .pit-group.locked input, .pit-group.locked .step { cursor: not-allowed; }
+[data-ed="resetfx"]:disabled { opacity: .4; cursor: not-allowed; }
 .pad.preparing .pad-time { animation: prep-blink 1s ease-in-out infinite; }
 @keyframes prep-blink { 50% { opacity: .35; } }
 /* A preparar a música (instantes): vermelho suave — o toque foi reconhecido */
@@ -942,16 +943,18 @@ main.swiping > * { visibility: hidden; }
   50% { outline-color: rgba(255,255,255,.9); box-shadow: 0 0 22px rgba(255,255,255,.35), inset 0 0 28px rgba(255,255,255,.25); filter: brightness(1.18); }
 }
 @keyframes arm-breathe-fast {
-  0%, 100% { outline-color: rgba(255,159,10,.35); box-shadow: 0 0 0 rgba(255,159,10,0); }
-  50% { outline-color: rgba(255,159,10,1); box-shadow: 0 0 18px rgba(255,159,10,.55); }
+  0%, 100% { outline-color: rgba(255,159,10,.18); box-shadow: 0 0 0 rgba(255,159,10,0); }
+  50% { outline-color: rgba(255,159,10,.4); box-shadow: 0 0 18px rgba(255,159,10,.5); }
 }
 .arm-tag {
   font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 6px;
   background: rgba(255,255,255,.9); color: #1b1b1f; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .pad.armed.imminent .arm-tag { background: var(--orange); color: #2b1a00; }
-.arm-bar { position: absolute; z-index: 2; left: 0; right: 0; top: 0; height: 5px; background: rgba(0,0,0,.25); overflow: hidden; }
-.arm-fill { height: 100%; width: 0; background: var(--orange); transition: width .25s linear; }
+/* Contorno a encher nos últimos 15 s (sentido dos ponteiros do relógio, a partir do canto superior esquerdo) */
+.arm-ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; overflow: visible; }
+.arm-ring rect { fill: none; stroke: var(--orange); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 100;
+  transition: stroke-dasharray .25s linear, opacity .2s; filter: drop-shadow(0 0 4px rgba(255,159,10,.8)); }
 
 /* Telemóvel na horizontal (largura média e ecrã baixo): tudo numa linha, compacto. O iPad (mini incluído) fica sempre com o layout completo */
 @media (min-width: 601px) and (max-width: 1000px) and (max-height: 500px) {
