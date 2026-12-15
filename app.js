@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 86;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.2.9';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 87;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.3.0';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -29,6 +29,13 @@ const DOUBLE_TAP_MS = 700;    // 2.º toque no mesmo pad (ou no ◣/◣◢) dent
 const CROWD_DEFAULT = 0.25;   // modo Público: médios a 25% (≈ −12 dB); barra "Público" do editor
 const CROWD_RAMP = 0.5;       // transição normal ↔ Público, em segundos
 const DEFAULT_XFADE = 4;      // cross-fade: duração por omissão (s)
+
+// ---------- Idioma (Português / English) ----------
+// A escolha fica guardada no aparelho (localStorage 'palco-lang'); por omissão, português.
+// Cada texto visível está escrito nas duas línguas no próprio sítio: T('texto PT', 'text EN').
+const LANGS = ['pt', 'en'];
+let LANG = (() => { try { const l = localStorage.getItem('palco-lang'); return LANGS.includes(l) ? l : 'pt'; } catch { return 'pt'; } })();
+const T = (pt, en) => (LANG === 'en' ? en : pt);
 
 // ---------- Estado ----------
 
@@ -181,7 +188,7 @@ function save() {
   saveTimer = setTimeout(() => {
     const data = JSON.parse(JSON.stringify(state));
     delete data.played; // não fica guardado em disco
-    dbPut('kv', 'library', data).catch((e) => toast('Erro ao guardar: ' + e.message));
+    dbPut('kv', 'library', data).catch((e) => toast(T('Erro ao guardar: ', 'Could not save: ') + e.message));
   }, 250);
 }
 
@@ -288,9 +295,9 @@ function openImportPanel(files) {
     const same = state.pads.find((p) => p.sourceName === f.name && p.fileSize === f.size);
     const inHere = !!(same && target.items.some((it) => it.padId === same.id));
     let note = '', disabled = false, checked = true;
-    if (dup) { note = 'Repetida nesta seleção'; disabled = true; checked = false; }
-    else if (inHere) { note = 'Já está nesta setlist'; disabled = true; checked = false; }
-    else if (!isAudioFile(f) && !(f.type || '').startsWith('audio/')) { note = 'Pode não ser um ficheiro de áudio'; checked = false; }
+    if (dup) { note = T('Repetida nesta seleção', 'Repeated in this selection'); disabled = true; checked = false; }
+    else if (inHere) { note = T('Já está nesta setlist', 'Already in this setlist'); disabled = true; checked = false; }
+    else if (!isAudioFile(f) && !(f.type || '').startsWith('audio/')) { note = T('Pode não ser um ficheiro de áudio', 'May not be an audio file'); checked = false; }
     return { f, i, note, disabled, checked, dur: null };
   });
 
@@ -301,23 +308,23 @@ function openImportPanel(files) {
     const pending = sel.some((r) => r.dur == null && !r.durFailed);
     const btn = d.querySelector('[data-imp="go"]');
     btn.disabled = sel.length === 0;
-    btn.textContent = sel.length ? `Importar ${sel.length}` : 'Importar';
+    btn.textContent = sel.length ? T(`Importar ${sel.length}`, `Import ${sel.length}`) : T('Importar', 'Import');
     const avail = rows.filter((r) => !r.disabled).length;
     d.querySelector('[data-imp-sum]').textContent =
-      `${sel.length} de ${avail} selecionada${avail === 1 ? '' : 's'}` + (sel.length ? ` · ${fmtTotal(secs)}${pending ? '…' : ''}` : '');
+      T(`${sel.length} de ${avail} selecionada${avail === 1 ? '' : 's'}`, `${sel.length} of ${avail} selected`) + (sel.length ? ` · ${fmtTotal(secs)}${pending ? '…' : ''}` : '');
     const all = d.querySelector('[data-imp="all"]');
-    all.textContent = sel.length === avail && avail ? 'Nenhuma' : 'Todas';
+    all.textContent = sel.length === avail && avail ? T('Nenhuma', 'None') : T('Todas', 'All');
     all.disabled = avail === 0;
   };
 
   d.innerHTML = `
     <form method="dialog">
       <div class="dlg-head">
-        <div class="imp-title"><strong>Importar músicas</strong><small>para “${esc(target.name)}”</small></div>
+        <div class="imp-title"><strong>${T('Importar músicas', 'Import songs')}</strong><small>${T('para', 'to')} “${esc(target.name)}”</small></div>
       </div>
       <div class="imp-bar">
         <span data-imp-sum></span>
-        <button type="button" class="btn small" data-imp="all">Nenhuma</button>
+        <button type="button" class="btn small" data-imp="all">${T('Nenhuma', 'None')}</button>
       </div>
       <div class="dlg-body imp-list">
         ${rows.map((r) => `
@@ -330,8 +337,8 @@ function openImportPanel(files) {
           </label>`).join('')}
       </div>
       <div class="imp-foot">
-        <button type="button" class="btn" data-imp="cancel">Cancelar</button>
-        <button type="button" class="btn primary-green" data-imp="go">Importar</button>
+        <button type="button" class="btn" data-imp="cancel">${T('Cancelar', 'Cancel')}</button>
+        <button type="button" class="btn primary-green" data-imp="go">${T('Importar', 'Import')}</button>
       </div>
     </form>`;
 
@@ -376,7 +383,7 @@ function openImportPanel(files) {
       r.dur = dur;
       if (dur == null) r.durFailed = true;
       const el = d.querySelector(`[data-dur="${r.i}"]`);
-      if (el) el.textContent = dur != null ? fmt(dur) : 'duração ?';
+      if (el) el.textContent = dur != null ? fmt(dur) : T('duração ?', 'duration ?');
       if (!closed) summary();
     }
   })();
@@ -386,10 +393,10 @@ function openImportPanel(files) {
 async function importAudioFiles(fileList) {
   // Não filtrar à partida: no iPad alguns ficheiros chegam sem tipo. Tenta-se ler cada um como áudio.
   const files = [...fileList];
-  if (!files.length) { toast('Nenhum ficheiro selecionado.'); return; }
+  if (!files.length) { toast(T('Nenhum ficheiro selecionado.', 'No file selected.')); return; }
   const target = currentSetlist();
   navigator.storage?.persist?.().catch(() => {});
-  toast(`A importar ${files.length} ficheiro(s)…`, 60000);
+  toast(T(`A importar ${files.length} ficheiro(s)…`, `Importing ${files.length} file(s)…`), 60000);
   let ok = 0, reused = 0, already = 0;
   const failed = [];
   for (const f of files) {
@@ -403,28 +410,28 @@ async function importAudioFiles(fileList) {
     }
     try {
       const data = await f.arrayBuffer();
-      if (!data.byteLength) throw new Error('ficheiro vazio');
+      if (!data.byteLength) throw new Error(T('ficheiro vazio', 'empty file'));
       const type = (f.type && f.type.startsWith('audio/')) ? f.type : guessType(f.name);
       const duration = await probeDuration(new Blob([data], { type }), data);
-      if (duration < 0 && !isAudioFile(f)) throw new Error('não é áudio');
+      if (duration < 0 && !isAudioFile(f)) throw new Error(T('não é áudio', 'not audio'));
       const fileId = uid();
       await dbPut('blobs', fileId, { type, data, name: f.name });
-      const pad = makePad(f.name.replace(/\.[^.]+$/, '') || 'Música', fileId, Math.max(0, duration), f.name, f.size);
+      const pad = makePad(f.name.replace(/\.[^.]+$/, '') || T('Música', 'Song'), fileId, Math.max(0, duration), f.name, f.size);
       state.pads.push(pad);
       target.items.push({ id: uid(), padId: pad.id });
       ok++;
     } catch (e) {
-      failed.push(`${f.name || '(sem nome)'} [${f.type || 'sem tipo'}, ${(f.size / 1048576).toFixed(1)} MB: ${e.message || e.name}]`);
+      failed.push(`${f.name || T('(sem nome)', '(no name)')} [${f.type || T('sem tipo', 'no type')}, ${(f.size / 1048576).toFixed(1)} MB: ${e.message || e.name}]`);
     }
   }
   save();
   render();
   const parts = [];
-  if (ok) parts.push(`${ok} música(s) importada(s) para “${target.name}”.`);
-  if (reused) parts.push(`${reused} já existia(m) noutra setlist: foi usado o mesmo pad.`);
-  if (already) parts.push(`${already} já estava(m) nesta setlist.`);
-  if (failed.length) parts.push(`Falharam: ${failed.join(', ')}`);
-  toast(parts.join(' ') || 'Nada importado.', failed.length ? 12000 : 5000);
+  if (ok) parts.push(T(`${ok} música(s) importada(s) para “${target.name}”.`, `${ok} song(s) imported to “${target.name}”.`));
+  if (reused) parts.push(T(`${reused} já existia(m) noutra setlist: foi usado o mesmo pad.`, `${reused} already existed in another setlist: the same pad was used.`));
+  if (already) parts.push(T(`${already} já estava(m) nesta setlist.`, `${already} already in this setlist.`));
+  if (failed.length) parts.push(T('Falharam: ', 'Failed: ') + failed.join(', '));
+  toast(parts.join(' ') || T('Nada importado.', 'Nothing imported.'), failed.length ? 12000 : 5000);
 }
 
 // ---------- Músicas em memória ----------
@@ -469,7 +476,7 @@ function stretchBuffer(ctx, buf, speed, semis, onProgress) {
       else { audio.stretchEngine = e.data.engine; job.res(e.data.chans); }
     };
     stretchWorker.onerror = (e) => {
-      for (const job of stretchJobs.values()) job.rej(new Error('falha a calcular velocidade/tom'));
+      for (const job of stretchJobs.values()) job.rej(new Error(T('falha a calcular velocidade/tom', 'speed/pitch processing failed')));
       stretchJobs.clear();
       stretchWorker = null;
       e.preventDefault?.();
@@ -503,17 +510,17 @@ function readyBuffer(key) {
  */
 function prepareBuffer(fileId, speed, semis = 0, urgent = false, onProgress = null) {
   const key = bufKey(fileId, speed, semis);
-  if (!audio.ctx || !fileId) return Promise.reject(new Error('motor de som desligado'));
+  if (!audio.ctx || !fileId) return Promise.reject(new Error(T('motor de som desligado', 'audio engine off')));
   const have = bufCache.get(key);
   if (have) { if (onProgress) have.onProgress = onProgress; return have.p; }
-  if (!urgent && (bufFailed.get(key) || 0) >= 2) return Promise.reject(new Error('não foi possível ler o áudio'));
+  if (!urgent && (bufFailed.get(key) || 0) >= 2) return Promise.reject(new Error(T('não foi possível ler o áudio', 'could not read the audio')));
   const entry = { p: null, buf: null, onProgress };
   const job = async () => {
     if (bufCache.get(key) !== entry) throw new Error('cancelado');   // já não é preciso
     const ctx = audio.ctx;
-    if (!ctx) throw new Error('motor de som desligado');
+    if (!ctx) throw new Error(T('motor de som desligado', 'audio engine off'));
     const rec = await dbGet('blobs', fileId);
-    if (!rec) throw new Error('ficheiro de áudio em falta');
+    if (!rec) throw new Error(T('ficheiro de áudio em falta', 'audio file missing'));
     let buf = await decodeData(ctx, rec.data);
     if (needsFx(speed, semis)) {
       buf = await stretchBuffer(ctx, buf, speed, semis, (p) => { if (entry.onProgress) entry.onProgress(p); });
@@ -617,14 +624,16 @@ async function removeItem(sid, itemId) {
   if (elsewhere || !pad) {
     s.items.splice(index, 1);
     if (ui.cursors[sid] > index) ui.cursors[sid]--;
-    toast('Removido desta setlist (continua nas outras).');
+    toast(T('Removido desta setlist (continua nas outras).', 'Removed from this setlist (still in the others).'));
   } else {
     const keepsMusic = padsSharing(pad).length > 0;
-    const msg = `Remover “${pad.name}”?\n\nNão está em mais nenhuma setlist, por isso o pad é apagado`
-      + (keepsMusic ? ' (a música continua guardada: é usada por outro pad).' : ' e a cópia da música também.');
-    if (!(await askConfirm(msg, 'Apagar', true))) return false;
+    const msg = T(`Remover “${pad.name}”?\n\nNão está em mais nenhuma setlist, por isso o pad é apagado`
+      + (keepsMusic ? ' (a música continua guardada: é usada por outro pad).' : ' e a cópia da música também.'),
+      `Remove “${pad.name}”?\n\nIt is not in any other setlist, so the pad will be deleted`
+      + (keepsMusic ? ' (the song stays saved: another pad uses it).' : ', along with its copy of the song.'));
+    if (!(await askConfirm(msg, T('Apagar', 'Delete'), true))) return false;
     const freed = deletePadNow(pad.id);
-    toast(freed && pad.fileSize ? `Pad e música apagados (${mb(pad.fileSize)} libertados).` : 'Pad apagado.');
+    toast(freed && pad.fileSize ? T(`Pad e música apagados (${mb(pad.fileSize)} libertados).`, `Pad and song deleted (${mb(pad.fileSize)} freed).`) : T('Pad apagado.', 'Pad deleted.'));
   }
   save();
   render();
@@ -637,11 +646,13 @@ async function deletePadEverywhere(padId) {
   if (!pad) return false;
   const used = setlistsUsing(padId);
   const keepsMusic = padsSharing(pad).length > 0;
-  const msg = `Apagar “${pad.name}” de todas as setlists?\n\nEstá em: ${used.map((s) => s.name).join(', ')}.`
-    + (keepsMusic ? '\nA música continua guardada (é usada por outro pad).' : '\nA cópia da música também será apagada.');
-  if (!(await askConfirm(msg, 'Apagar', true))) return false;
+  const msg = T(`Apagar “${pad.name}” de todas as setlists?\n\nEstá em: ${used.map((s) => s.name).join(', ')}.`
+    + (keepsMusic ? '\nA música continua guardada (é usada por outro pad).' : '\nA cópia da música também será apagada.'),
+    `Delete “${pad.name}” from all setlists?\n\nIt is in: ${used.map((s) => s.name).join(', ')}.`
+    + (keepsMusic ? '\nThe song stays saved (another pad uses it).' : '\nIts copy of the song will also be deleted.'));
+  if (!(await askConfirm(msg, T('Apagar', 'Delete'), true))) return false;
   const freed = deletePadNow(padId);
-  toast(freed && pad.fileSize ? `Pad e música apagados (${mb(pad.fileSize)} libertados).` : 'Pad apagado.');
+  toast(freed && pad.fileSize ? T(`Pad e música apagados (${mb(pad.fileSize)} libertados).`, `Pad and song deleted (${mb(pad.fileSize)} freed).`) : T('Pad apagado.', 'Pad deleted.'));
   save();
   render();
   return true;
@@ -678,18 +689,18 @@ function duplicateToSetlist(padId, toSid) {
   to.items.push({ id: uid(), padId: copy.id });
   save();
   render();
-  toast(`Duplicado para “${to.name}” como “${copy.name}”.`);
+  toast(T(`Duplicado para “${to.name}” como “${copy.name}”.`, `Duplicated to “${to.name}” as “${copy.name}”.`));
 }
 
 /** Adicionar o mesmo pad a outra setlist (as alterações valem em todas). */
 function addToSetlist(toSid, padId) {
   const to = setlistById(toSid);
   if (!to) return;
-  if (to.items.some((i) => i.padId === padId)) { toast(`Já está em “${to.name}”.`); return; }
+  if (to.items.some((i) => i.padId === padId)) { toast(T(`Já está em “${to.name}”.`, `Already in “${to.name}”.`)); return; }
   to.items.push({ id: uid(), padId });
   save();
   render();
-  toast(`Adicionado a “${to.name}”.`);
+  toast(T(`Adicionado a “${to.name}”.`, `Added to “${to.name}”.`));
 }
 
 /** Mover um item de uma setlist para outra. */
@@ -715,7 +726,7 @@ function moveItem(fromSid, itemId, toSid) {
   save();
   render();
   if (movedPlaying) $('#main').scrollTop = $('#main').scrollHeight;
-  toast(`Movido para “${to.name}”.`);
+  toast(T(`Movido para “${to.name}”.`, `Moved to “${to.name}”.`));
 }
 
 /** Mover um item uma posição para trás/frente dentro da setlist. */
@@ -738,22 +749,22 @@ function moveItemBy(sid, itemId, offset) {
 async function replacePadAudio(padId, file) {
   const pad = padById(padId);
   if (!pad) return;
-  if (audio.voices.has(padId)) { toast('Para substituir a música, primeiro pára este pad.'); return; }
+  if (audio.voices.has(padId)) { toast(T('Para substituir a música, primeiro pára este pad.', 'To replace the song, stop this pad first.')); return; }
 
   const oldFileId = pad.fileId;
   const oldBase = (pad.sourceName || '').replace(/\.[^.]+$/, '');
   try {
     const same = state.pads.find((p) => p.sourceName === file.name && p.fileSize === file.size);
-    if (same && same.fileId === oldFileId) { toast('Esta já é a música do pad.'); return; }
+    if (same && same.fileId === oldFileId) { toast(T('Esta já é a música do pad.', 'This is already the pad’s song.')); return; }
     if (same) {
       pad.fileId = same.fileId;
       pad.duration = same.duration;
     } else {
-      toast('A importar…', 60000);
+      toast(T('A importar…', 'Importing…'), 60000);
       const data = await file.arrayBuffer();
       const type = (file.type && file.type.startsWith('audio/')) ? file.type : guessType(file.name);
       const duration = await probeDuration(new Blob([data], { type }), data);
-      if (duration < 0 && !isAudioFile(file)) { toast('O ficheiro escolhido não é de áudio.'); return; }
+      if (duration < 0 && !isAudioFile(file)) { toast(T('O ficheiro escolhido não é de áudio.', 'The chosen file is not audio.')); return; }
       const fileId = uid();
       await dbPut('blobs', fileId, { type, data, name: file.name });
       pad.fileId = fileId;
@@ -766,12 +777,12 @@ async function replacePadAudio(padId, file) {
     save();
     releaseFile(oldFileId);
     const playing = audio.voices.has(pad.id);
-    toast(playing ? 'Música substituída. A que está a tocar continua; a nova entra no próximo arranque.'
-                  : 'Música substituída.', 4500);
+    toast(playing ? T('Música substituída. A que está a tocar continua; a nova entra no próximo arranque.', 'Song replaced. The one playing continues; the new one is used next time it starts.')
+                  : T('Música substituída.', 'Song replaced.'), 4500);
     render();
     if (ui.editingPadId === pad.id) openEditor(pad.id, ui.editorCtx);
   } catch (e) {
-    toast('Não foi possível substituir: ' + e.message, 4000);
+    toast(T('Não foi possível substituir: ', 'Could not replace: ') + e.message, 4000);
   }
 }
 
@@ -833,7 +844,7 @@ function unlockAudio(e) {
     if (audio.ctx.state !== 'running') audio.diag.interrupted++;
     const v = currentVoice();
     if (audio.ctx.state !== 'running' && v && !v.paused) {
-      toast('O áudio foi interrompido pelo sistema. Toca em ▶ para continuar.', 6000);
+      toast(T('O áudio foi interrompido pelo sistema. Toca em ▶ para continuar.', 'Audio was interrupted by the system. Tap ▶ to continue.'), 6000);
     }
   };
   // Desbloqueio no iOS: um instante de silêncio tocado dentro do gesto.
@@ -1017,7 +1028,7 @@ async function playPad(pad, sid = null, opts = {}) {
     if (xf && v.padId !== pad.id && v.src && !v.paused && !v.preparing && !v.xfadeOut) outgoing.push(v);
     else hardStop(v);
   }
-  if (!audio.ctx) { toast('Toca outra vez para ativar o som.'); return; }
+  if (!audio.ctx) { toast(T('Toca outra vez para ativar o som.', 'Tap again to turn on sound.')); return; }
 
   const speed = speedOf(pad);
   const semis = semisOf(pad);
@@ -1048,15 +1059,15 @@ async function playPad(pad, sid = null, opts = {}) {
   if (!buf) {
     audio.diag.waited++;
     render();
-    const fx = [speed !== 1 ? `${Math.round(speed * 100)}%` : '', semis ? `tom ${semis > 0 ? '+' : ''}${semis}` : ''].filter(Boolean).join(', ');
-    const msg = fx ? `A preparar “${pad.name}” (${fx})…` : `A preparar “${pad.name}”…`;
+    const fx = [speed !== 1 ? `${Math.round(speed * 100)}%` : '', semis ? `${T('tom', 'pitch')} ${semis > 0 ? '+' : ''}${semis}` : ''].filter(Boolean).join(', ');
+    const msg = (fx ? T(`A preparar “${pad.name}” (${fx})…`, `Preparing “${pad.name}” (${fx})…`) : T(`A preparar “${pad.name}”…`, `Preparing “${pad.name}”…`));
     const tm = setTimeout(() => { if (stillCurrent()) toast(msg, 60000); }, 250);
     // Percentagem no próprio pad enquanto a velocidade/tom são calculados
     const onProgress = (p) => {
       if (!stillCurrent()) return;
       voice.prepPct = Math.round(p * 100);
       const tag = document.querySelector(`#main .pad[data-pad="${pad.id}"] [data-prep]`);
-      if (tag) tag.textContent = `A preparar ${voice.prepPct}%`;
+      if (tag) tag.textContent = T(`A preparar ${voice.prepPct}%`, `Preparing ${voice.prepPct}%`);
     };
     try {
       buf = await prepareBuffer(pad.fileId, speed, semis, true, onProgress);
@@ -1064,7 +1075,7 @@ async function playPad(pad, sid = null, opts = {}) {
       clearTimeout(tm);
       if (stillCurrent()) {
         hardStop(voice);
-        toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
+        toast(T(`Não foi possível tocar “${pad.name}”: ${e.message}`, `Could not play “${pad.name}”: ${e.message}`), 4000);
       }
       return; // num cross-fade, a música que estava a tocar continua
     }
@@ -1109,7 +1120,7 @@ async function playPad(pad, sid = null, opts = {}) {
     }
   } catch (e) {
     if (stillCurrent()) hardStop(voice);
-    toast(`Não foi possível tocar “${pad.name}”: ${e.message}`, 4000);
+    toast(T(`Não foi possível tocar “${pad.name}”: ${e.message}`, `Could not play “${pad.name}”: ${e.message}`), 4000);
   }
   render();
 }
@@ -1177,7 +1188,7 @@ function crossfadeNow() {
   const idx = nextIndex(sid);
   const item = s && s.items[idx];
   const pad = item && padById(item.padId);
-  if (!pad) { toast('Não há próxima música nesta setlist.'); return; }
+  if (!pad) { toast(T('Não há próxima música nesta setlist.', 'There is no next song in this setlist.')); return; }
   if (v.paused) { playItem(sid, idx); return; }
   playItem(sid, idx, { crossfade: xfadeSecsOf(pad) });
 }
@@ -1585,7 +1596,7 @@ function go(sid) {
   const s = setlistById(sid);
   if (!s) return;
   const i = nextIndex(sid);
-  if (i >= s.items.length) { toast('Fim da setlist. Usa ⏮ para voltar ao início.'); return; }
+  if (i >= s.items.length) { toast(T('Fim da setlist. Usa ⏮ para voltar ao início.', 'End of the setlist. Use ⏮ to go back to the start.')); return; }
   playItem(sid, i);
 }
 
@@ -1643,15 +1654,17 @@ function newSetlist() {
 async function deleteSetlist(sid) {
   const s = setlistById(sid);
   if (!s) return;
-  if (state.setlists.length === 1) { toast('Tem de existir pelo menos uma setlist.'); return; }
+  if (state.setlists.length === 1) { toast(T('Tem de existir pelo menos uma setlist.', 'There must be at least one setlist.')); return; }
   const onlyHere = [...new Set(s.items.map((i) => i.padId))]
     .filter((pid) => !state.setlists.some((x) => x.id !== sid && x.items.some((i) => i.padId === pid)));
-  let msg = `Apagar a setlist “${s.name}”?`;
+  let msg = T(`Apagar a setlist “${s.name}”?`, `Delete the setlist “${s.name}”?`);
   if (onlyHere.length) {
-    msg += `\n\n${onlyHere.length} pad(s) só existem nesta setlist e também serão apagados`
-      + ' (com as músicas, se nenhum outro pad as usar).';
+    msg += T(`\n\n${onlyHere.length} pad(s) só existem nesta setlist e também serão apagados`
+      + ' (com as músicas, se nenhum outro pad as usar).',
+      `\n\n${onlyHere.length} pad(s) exist only in this setlist and will also be deleted`
+      + ' (with their songs, if no other pad uses them).');
   }
-  if (!(await askConfirm(msg, 'Apagar setlist', true))) return;
+  if (!(await askConfirm(msg, T('Apagar setlist', 'Delete setlist'), true))) return;
   state.setlists = state.setlists.filter((x) => x.id !== sid);
   for (const pid of onlyHere) deletePadNow(pid);
   if (ui.current?.setlistId === sid) { cancelAuto(); ui.current = null; }
@@ -1670,10 +1683,10 @@ async function clearSetlist(sid) {
   const onlyHere = [...new Set(s.items.map((i) => i.padId))]
     .filter((pid) => !state.setlists.some((x) => x.id !== sid && x.items.some((i) => i.padId === pid)));
   const inOthers = new Set(s.items.map((i) => i.padId)).size - onlyHere.length;
-  let msg = `Limpar a setlist “${s.name}”? Vai ficar vazia.`;
-  if (onlyHere.length) msg += `\n\n${onlyHere.length} pad(s) só existem aqui e serão apagados (com as músicas, se nenhum outro pad as usar).`;
-  if (inOthers) msg += `\n${inOthers} pad(s) continuam nas outras setlists.`;
-  if (!(await askConfirm(msg, 'Limpar', true))) return;
+  let msg = T(`Limpar a setlist “${s.name}”? Vai ficar vazia.`, `Clear the setlist “${s.name}”? It will be empty.`);
+  if (onlyHere.length) msg += T(`\n\n${onlyHere.length} pad(s) só existem aqui e serão apagados (com as músicas, se nenhum outro pad as usar).`, `\n\n${onlyHere.length} pad(s) exist only here and will be deleted (with their songs, if no other pad uses them).`);
+  if (inOthers) msg += T(`\n${inOthers} pad(s) continuam nas outras setlists.`, `\n${inOthers} pad(s) stay in the other setlists.`);
+  if (!(await askConfirm(msg, T('Limpar', 'Clear'), true))) return;
   const playing = currentVoice();
   if (playing && playing.sid === sid) stopAllNow();
   s.items = [];
@@ -1683,7 +1696,7 @@ async function clearSetlist(sid) {
   for (const pid of onlyHere) if (deletePadNow(pid)) freed++;
   save();
   render();
-  toast(`Setlist limpa.${freed ? ` ${freed} música(s) apagada(s) da app.` : ''}`);
+  toast(T(`Setlist limpa.${freed ? ` ${freed} música(s) apagada(s) da app.` : ''}`, `Setlist cleared.${freed ? ` ${freed} song(s) deleted from the app.` : ''}`));
 }
 
 // =====================================================================
@@ -1769,7 +1782,7 @@ function render() {
   try { localStorage.setItem('palco-view', ui.view); } catch {}
   document.body.classList.toggle('reordering', ui.reorder);
   const rb = $('#btn-reorder');
-  if (rb) rb.textContent = ui.reorder ? '✓ Concluir' : '✎ Editar';
+  if (rb) rb.textContent = ui.reorder ? T('✓ Concluir', '✓ Done') : T('✎ Editar', '✎ Edit');
   const cv = currentVoice();
   $('#t-play').classList.toggle('on', !!cv && !cv.paused && !cv.stopping);
   $('#t-pause').classList.toggle('on', !!cv && !!cv.paused);
@@ -1804,7 +1817,7 @@ function renderTabs() {
     ...state.setlists.map((s) => {
       const live = s.id === liveSid;
       return `<button class="tab sl ${ui.view === s.id ? 'active' : ''} ${live ? 'live' : ''}" data-view="${s.id}"
-        ${live ? `style="${phase}" title="Está a tocar um pad desta setlist"` : ''}><span class="tab-name">♫ ${esc(s.name)}</span><span class="tab-count">${s.items.length} ${s.items.length === 1 ? 'música' : 'músicas'}${s.items.length ? ' · ' + fmtTotal(setlistSeconds(s)) : ''}</span></button>`;
+        ${live ? `style="${phase}" title="${T('Está a tocar um pad desta setlist', 'A pad from this setlist is playing')}"` : ''}><span class="tab-name">♫ ${esc(s.name)}</span><span class="tab-count">${s.items.length} ${s.items.length === 1 ? T('música', 'song') : T('músicas', 'songs')}${s.items.length ? ' · ' + fmtTotal(setlistSeconds(s)) : ''}</span></button>`;
     }),
     `<button class="tab add" data-view="new">＋ Setlist</button>`,
   ].join('');
@@ -2102,7 +2115,7 @@ function songCompleted(v) {
 
 function resetConcert() {
   concert.start = null; concert.last = null; saveConcert();
-  toast('A contagem do concerto recomeça quando uma música tocar até ao fim.');
+  toast(T('A contagem do concerto recomeça quando uma música tocar até ao fim.', 'The concert timer restarts when a song plays to the end.'));
 }
 
 /**
@@ -2126,19 +2139,19 @@ function setupClock() {
       if (concert.start) {
         const t = Math.max(0, Math.floor((Date.now() - concert.start) / 1000));
         hm = `${p2(Math.floor(t / 3600))}:${p2(Math.floor(t / 60) % 60)}`; ss = ':' + p2(t % 60);
-        lab.textContent = 'Duração concerto';
+        lab.textContent = T('Duração concerto', 'Concert duration');
       } else {
-        hm = anyPlaying() ? 'a calcular' : '--:--'; ss = anyPlaying() ? '' : ':--';
-        lab.textContent = 'Duração concerto';
+        hm = anyPlaying() ? T('a calcular', 'calculating') : '--:--'; ss = anyPlaying() ? '' : ':--';
+        lab.textContent = T('Duração concerto', 'Concert duration');
       }
     } else {
       if (anyPlaying() && concert.start && Date.now() - lastActSave > 5000) { concertActivity(); lastActSave = Date.now(); }
       const d = new Date();
       hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`; ss = ':' + p2(d.getSeconds());
-      lab.textContent = 'Hora atual';
+      lab.textContent = T('Hora atual', 'Current time');
     }
     el.classList.toggle('concert', view === 'concert');
-    el.classList.toggle('calc', hm === 'a calcular');
+    el.classList.toggle('calc', hm === T('a calcular', 'calculating'));
     if (hmEl.textContent !== hm) hmEl.textContent = hm;
     if (ssEl.textContent !== ss) ssEl.textContent = ss;
     // Largura fixa (a maior já vista): "a calcular" ou "--:--" não fazem a barra de tempo mexer
@@ -2209,8 +2222,8 @@ function tileHTML(item, index, s) {
   return `
     <button class="${cls}" data-item="${item.id}" data-pad="${p.id}" data-index="${index}"
             style="--c:${COLORS[p.color] || COLORS.blue}${voice ? `;--d:-${((performance.now() % 1800) / 1000).toFixed(2)}s` : ''}"
-            ${echo ? 'title="Esta música está a tocar noutro sítio — toca para ir até ela"' : ''}>
-      ${ui.reorder ? `<span class="sel-box${sel ? ' on' : ''}" aria-label="Selecionar"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>` : ''}
+            ${echo ? `title="${T('Esta música está a tocar noutro sítio — toca para ir até ela', 'This song is playing somewhere else — tap to go to it')}"` : ''}>
+      ${ui.reorder ? `<span class="sel-box${sel ? ' on' : ''}" aria-label="${T('Selecionar', 'Select')}"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>` : ''}
       <div class="pad-top">
         <span class="pad-num">${index + 1}</span>
         <span class="pad-name">${esc(p.name)}</span>
@@ -2218,16 +2231,16 @@ function tileHTML(item, index, s) {
       <div>
         <div class="pad-meta">
           ${p.loop ? '<span title="Loop">⟲</span>' : ''}
-          ${p.startTime > 0 ? '<span title="Ponto de início">⇥</span>' : ''}
-          ${speed !== 1 ? `<span class="fx-tag" title="Velocidade">${Math.round(speed * 100)}%</span>` : ''}
-          ${pitch !== 0 ? `<span class="fx-tag" title="Tom">${pitch > 0 ? '♯+' + pitch : '♭' + pitch}</span>` : ''}
-          ${p.autoPlay && !armed ? `<span class="auto-tag" title="Arranca sozinho quando o anterior termina">AUTO${p.crossfade ? '' : (p.autoGap ? ' ' + p.autoGap + 's' : '')}</span>` : ''}
-          ${p.crossfade && !armed ? `<span class="auto-tag xf-tag" title="Entra com cross-fade de ${xfadeSecsOf(p)} s">⤨ ${xfadeSecsOf(p)}s</span>` : ''}
-          ${armed ? '<span class="arm-tag" data-armtag>a seguir</span>' : ''}
+          ${p.startTime > 0 ? `<span title="${T('Ponto de início', 'Start point')}">⇥</span>` : ''}
+          ${speed !== 1 ? `<span class="fx-tag" title="${T('Velocidade', 'Speed')}">${Math.round(speed * 100)}%</span>` : ''}
+          ${pitch !== 0 ? `<span class="fx-tag" title="${T('Tom', 'Pitch')}">${pitch > 0 ? '♯+' + pitch : '♭' + pitch}</span>` : ''}
+          ${p.autoPlay && !armed ? `<span class="auto-tag" title="${T('Arranca sozinho quando o anterior termina', 'Starts by itself when the previous one ends')}">AUTO${p.crossfade ? '' : (p.autoGap ? ' ' + p.autoGap + 's' : '')}</span>` : ''}
+          ${p.crossfade && !armed ? `<span class="auto-tag xf-tag" title="${T('Entra com cross-fade de', 'Enters with a cross-fade of')} ${xfadeSecsOf(p)} s">⤨ ${xfadeSecsOf(p)}s</span>` : ''}
+          ${armed ? `<span class="arm-tag" data-armtag>${T('a seguir', 'up next')}</span>` : ''}
           <span class="fade-tag">fade…</span>
-          ${v?.paused ? '<span class="pause-tag">Pausa</span>' : ''}
-          ${v?.preparing ? `<span class="pause-tag" data-prep>A preparar${v.prepPct != null ? ' ' + v.prepPct + '%' : '…'}</span>` : ''}
-          ${v?.crowd && !v.paused ? '<span class="pause-tag">Público</span>' : ''}
+          ${v?.paused ? `<span class="pause-tag">${T('Pausa', 'Paused')}</span>` : ''}
+          ${v?.preparing ? `<span class="pause-tag" data-prep>${T('A preparar', 'Preparing')}${v.prepPct != null ? ' ' + v.prepPct + '%' : '…'}</span>` : ''}
+          ${v?.crowd && !v.paused ? `<span class="pause-tag">${T('Público', 'Crowd')}</span>` : ''}
           ${played ? '<span class="played-tag">Played</span>' : ''}
           <span class="time" ${v ? `data-time="${p.id}"` : ''}>${fmt((p.duration - (p.startTime || 0)) / rate)}</span>
         </div>
@@ -2247,31 +2260,31 @@ function renderSetlist(s) {
 
 /** O conteúdo da zona dos pads para uma setlist (também usado para a vizinha ao deslizar). */
 function setlistHTML(s) {
-  const dis = setlistBusy(s.id) ? 'disabled title="Não disponível enquanto está a tocar uma música desta setlist"' : '';
+  const dis = setlistBusy(s.id) ? `disabled title="${T('Não disponível enquanto está a tocar uma música desta setlist', 'Not available while a song from this setlist is playing')}"` : '';
   const nSel = ui.reorder && ui.selected ? ui.selected.size : 0;
   const selBar = ui.reorder && s.items.length ? `
     <div class="sel-bar ${nSel ? 'has' : ''}">
       ${nSel
-        ? `<span><strong>${nSel}</strong> ${nSel === 1 ? 'pad selecionado' : 'pads selecionados'}</span>
-           <button class="btn small sel-opts" data-act="sel-opts">Opções…</button>
-           <button class="btn small" data-act="sel-all">Todos</button>
-           <button class="btn small" data-act="sel-clear">Limpar seleção</button>`
-        : `<span>Toca no círculo de cada pad para selecionar vários e copiar, mover, mudar a cor ou retirar todos de uma vez.</span>
-           <button class="btn small" data-act="sel-all">Selecionar todos</button>`}
+        ? `<span><strong>${nSel}</strong> ${nSel === 1 ? T('pad selecionado', 'pad selected') : T('pads selecionados', 'pads selected')}</span>
+           <button class="btn small sel-opts" data-act="sel-opts">${T('Opções…', 'Options…')}</button>
+           <button class="btn small" data-act="sel-all">${T('Todos', 'All')}</button>
+           <button class="btn small" data-act="sel-clear">${T('Limpar seleção', 'Clear selection')}</button>`
+        : `<span>${T('Toca no círculo de cada pad para selecionar vários e copiar, mover, mudar a cor ou retirar todos de uma vez.', 'Tap the circle on each pad to select several and copy, move, recolour or remove them all at once.')}</span>
+           <button class="btn small" data-act="sel-all">${T('Selecionar todos', 'Select all')}</button>`}
     </div>` : '';
   return `${selBar}
     <div class="grid">
       ${s.items.map((item, i) => tileHTML(item, i, s)).join('')}
-      <label class="pad-add" for="file-input" role="button" title="Importar música(s) para esta setlist" aria-label="Importar música">
+      <label class="pad-add" for="file-input" role="button" title="${T('Importar música(s) para esta setlist', 'Import song(s) into this setlist')}" aria-label="${T('Importar música', 'Import song')}">
         <svg viewBox="0 0 24 24"><path d="M10.5 3h3v7.5H21v3h-7.5V21h-3v-7.5H3v-3h7.5z"/></svg>
       </label>
     </div>
-    ${s.items.length ? '' : `<p class="empty-hint">Setlist vazia. Toca no <strong>+</strong> para escolher músicas da app Ficheiros — cada música passa a ser um pad. No Mac também podes arrastar ficheiros de áudio para aqui.</p>`}
+    ${s.items.length ? '' : `<p class="empty-hint">${T('Setlist vazia. Toca no <strong>+</strong> para escolher músicas da app Ficheiros — cada música passa a ser um pad. No Mac também podes arrastar ficheiros de áudio para aqui.', 'Empty setlist. Tap <strong>+</strong> to pick songs from the Files app — each song becomes a pad. On a Mac you can also drag audio files here.')}</p>`}
     <div class="sl-foot">
       <span class="spacer"></span>
-      <button class="btn" data-act="rename-setlist" ${dis}>Renomear setlist</button>
-      ${s.items.length ? `<button class="btn danger" data-act="clear-setlist" ${dis}>Limpar pads da setlist</button>` : ''}
-      <button class="btn danger" data-act="delete-setlist" ${dis}>Apagar setlist</button>
+      <button class="btn" data-act="rename-setlist" ${dis}>${T('Renomear setlist', 'Rename setlist')}</button>
+      ${s.items.length ? `<button class="btn danger" data-act="clear-setlist" ${dis}>${T('Limpar pads da setlist', 'Clear setlist pads')}</button>` : ''}
+      <button class="btn danger" data-act="delete-setlist" ${dis}>${T('Apagar setlist', 'Delete setlist')}</button>
     </div>`;
 }
 
@@ -2387,7 +2400,7 @@ function updateArmed() {
   tile.classList.toggle('imminent', soon);
   const tag = tile.querySelector('[data-armtag]');
   const ring = tile.querySelector('[data-armring]');
-  if (tag) tag.textContent = soon ? (secs < 0.5 ? 'a arrancar' : `arranca em ${Math.ceil(secs)} s`) : 'a seguir';
+  if (tag) tag.textContent = soon ? (secs < 0.5 ? T('a arrancar', 'starting') : T(`arranca em ${Math.ceil(secs)} s`, `starts in ${Math.ceil(secs)} s`)) : T('a seguir', 'up next');
   if (ring) {
     // Contorno do pad a encher: começa no canto superior esquerdo e anda no sentido dos
     // ponteiros do relógio; fecha a volta no instante do arranque.
@@ -2551,7 +2564,7 @@ function toggleReorder() {
   ui.reorder = !ui.reorder;
   ui.selected = new Set();
   if (ui.reorder) {
-    toast('Modo Editar: toque = editar o pad · círculo = selecionar vários · manter e arrastar = mudar de lugar. A reprodução não é afetada.', 6000);
+    toast(T('Modo Editar: toque = editar o pad · círculo = selecionar vários · manter e arrastar = mudar de lugar. A reprodução não é afetada.', 'Edit mode: tap = edit the pad · circle = select several · hold and drag = move. Playback is not affected.'), 6000);
   }
   render();
 }
@@ -2567,7 +2580,7 @@ function askConfirm(message, okLabel = 'OK', danger = false) {
       <form method="dialog" class="ask">
         <div class="ask-msg">${esc(message)}</div>
         <div class="ask-btns">
-          <button type="button" class="btn" data-no>Cancelar</button>
+          <button type="button" class="btn" data-no>${T('Cancelar', 'Cancel')}</button>
           <button class="btn ${danger ? 'danger-solid' : 'primary'}" value="ok">${esc(okLabel)}</button>
         </div>
       </form>`;
@@ -2588,7 +2601,7 @@ function askText(title, value = '') {
         <div class="ask-msg">${esc(title)}</div>
         <input class="ask-input" name="t" value="${esc(value)}" autocomplete="off">
         <div class="ask-btns">
-          <button type="button" class="btn" data-no>Cancelar</button>
+          <button type="button" class="btn" data-no>${T('Cancelar', 'Cancel')}</button>
           <button class="btn primary" value="ok">OK</button>
         </div>
       </form>`;
@@ -2611,7 +2624,7 @@ function showSheet(title, actions, footer = '') {
     <div class="sheet">
       ${title ? `<div class="sheet-title">${esc(title)}</div>` : ''}
       ${actions.map((a, i) => `<button class="btn ${a.danger ? 'danger' : ''} ${a.primary ? 'primary-green' : ''}" data-i="${i}">${esc(a.label)}</button>`).join('')}
-      <button class="btn" data-i="-1">Cancelar</button>
+      <button class="btn" data-i="-1">${T('Cancelar', 'Cancel')}</button>
       ${footer ? `<div class="sheet-footer">${esc(footer)}</div>` : ''}
     </div>`;
   d.onclick = (e) => {
@@ -2634,12 +2647,12 @@ function pickSetlist(title, excludeId, onPick) {
   const options = state.setlists.filter((s) => s.id !== excludeId);
   showSheet(title, [
     ...options.map((s) => ({ label: s.name, fn: () => onPick(s) })),
-    { label: currentVoice() ? `＋ Nova setlist (“${nextSetlistName()}”)` : '＋ Nova setlist…', fn: async () => {
+    { label: currentVoice() ? T(`＋ Nova setlist (“${nextSetlistName()}”)`, `＋ New setlist (“${nextSetlistName()}”)`) : T('＋ Nova setlist…', '＋ New setlist…'), fn: async () => {
       // A tocar: nome automático, sem perguntar nada (não distrai nem interrompe).
       // Sem música: pergunta o nome (janela da própria app).
       let name = nextSetlistName();
       if (!currentVoice()) {
-        const typed = await askText('Nome da nova setlist:', name);
+        const typed = await askText(T('Nome da nova setlist:', 'Name of the new setlist:'), name);
         if (typed === null) return;
         name = typed || name;
       }
@@ -2697,66 +2710,66 @@ function openEditor(padId, ctx, group = null) {
   d.innerHTML = `
     <form method="dialog">
       <div class="dlg-head">
-        <strong>${G ? `Editar ${pads.length} pads` : 'Editar pad'}</strong>
-        <button class="btn" value="close">Fechar</button>
+        <strong>${G ? T(`Editar ${pads.length} pads`, `Edit ${pads.length} pads`) : T('Editar pad', 'Edit pad')}</strong>
+        <button class="btn" value="close">${T('Fechar', 'Close')}</button>
       </div>
       <div class="dlg-body compact">
-        ${G ? `<div class="group-note">As alterações aplicam-se aos ${pads.length} pads: ${pads.map((p) => esc(p.name)).join(' · ')}</div>`
-          : `<label class="field"><span>Nome</span><input name="name" value="${esc(pad.name)}" autocomplete="off"></label>`}
-        <div class="field"><span>Cor</span><div class="swatches">
+        ${G ? `<div class="group-note">${T(`As alterações aplicam-se aos ${pads.length} pads:`, `Changes apply to all ${pads.length} pads:`)} ${pads.map((p) => esc(p.name)).join(' · ')}</div>`
+          : `<label class="field"><span>${T('Nome', 'Name')}</span><input name="name" value="${esc(pad.name)}" autocomplete="off"></label>`}
+        <div class="field"><span>${T('Cor', 'Colour')}</span><div class="swatches">
           ${COLOR_KEYS.map((k) => `<button type="button" class="swatch ${!mixed('color') && pad.color === k ? 'sel' : ''}" data-color="${k}" style="--c:${COLORS[k]}" aria-label="${k}"></button>`).join('')}
         </div></div>
         <label class="field"><span>Volume</span>${range('volume', 0, 100, 1, Math.round(pad.volume * 100))}</label>
-        <label class="field" title="Modo Público (toque no pad a tocar): os graves mantêm-se e os médios e agudos descem, para abrir espaço às vozes do público. Mais à esquerda = desce mais."><span>Público</span>${range('crowdVolume', 3, 100, 1, Math.round(crowdLevel(pad) * 100))}</label>
+        <label class="field" title="${T('Modo Público (toque no pad a tocar): os graves mantêm-se e os médios e agudos descem, para abrir espaço às vozes do público. Mais à esquerda = desce mais.', 'Crowd mode (tap the playing pad): the bass stays and the mids and highs drop, to make room for the audience singing. Further left = drops more.')}"><span>${T('Público', 'Crowd')}</span>${range('crowdVolume', 3, 100, 1, Math.round(crowdLevel(pad) * 100))}</label>
         <div class="field fx-row">
-          <span class="inline grow spd-group"><span class="lbl">Velocidade</span>
+          <span class="inline grow spd-group"><span class="lbl">${T('Velocidade', 'Speed')}</span>
             <button type="button" class="step" data-ed="spd-" title="−2%">−</button>${range('speed', 50, 150, 1, Math.round((pad.speed || 1) * 100))}<button type="button" class="step" data-ed="spd+" title="+2%">+</button></span>
-          <span class="inline grow pit-group"><span class="lbl">Tom</span>
-            <button type="button" class="step" data-ed="pit-" title="−½ tom">−</button>${range('pitch', -12, 12, 1, pad.pitch || 0)}<button type="button" class="step" data-ed="pit+" title="+½ tom">+</button></span>
-          <button type="button" class="mini" data-ed="resetfx" title="Repor velocidade 100% e tom 0">↺</button>
+          <span class="inline grow pit-group"><span class="lbl">${T('Tom', 'Pitch')}</span>
+            <button type="button" class="step" data-ed="pit-" title="${T('−½ tom', '−1 semitone')}">−</button>${range('pitch', -12, 12, 1, pad.pitch || 0)}<button type="button" class="step" data-ed="pit+" title="${T('+½ tom', '+1 semitone')}">+</button></span>
+          <button type="button" class="mini" data-ed="resetfx" title="${T('Repor velocidade 100% e tom 0', 'Reset speed to 100% and pitch to 0')}">↺</button>
         </div>
         <div class="field auto-row">
-          <label class="inline" title="Este pad começa sozinho quando a música anterior da setlist termina (ou faz fade-out)">
-            <input type="checkbox" name="autoPlay" ${pad.autoPlay && !mixed('autoPlay') ? 'checked' : ''}> Arrancar sozinho</label>
-          <span class="inline grow"><span class="lbl">Intervalo</span>${range('autoGap', 0, 30, 1, pad.autoGap || 0)}</span>
+          <label class="inline" title="${T('Este pad começa sozinho quando a música anterior da setlist termina (ou faz fade-out)', 'This pad starts by itself when the previous song in the setlist ends (or fades out)')}">
+            <input type="checkbox" name="autoPlay" ${pad.autoPlay && !mixed('autoPlay') ? 'checked' : ''}> ${T('Arrancar sozinho', 'Auto-start')}</label>
+          <span class="inline grow"><span class="lbl">${T('Intervalo', 'Gap')}</span>${range('autoGap', 0, 30, 1, pad.autoGap || 0)}</span>
         </div>
         <div class="field auto-row">
-          <label class="inline" title="Este pad entra por cima da música que está a tocar, com cross-fade (potência constante). Com “Arrancar sozinho”, entra antes do fim da anterior.">
+          <label class="inline" title="${T('Este pad entra por cima da música que está a tocar, com cross-fade (potência constante). Com “Arrancar sozinho”, entra antes do fim da anterior.', 'This pad comes in over the song that is playing, with a cross-fade (constant power). With “Auto-start”, it comes in before the previous one ends.')}">
             <input type="checkbox" name="crossfade" ${pad.crossfade && !mixed('crossfade') ? 'checked' : ''}> Cross-fade</label>
-          <span class="inline grow"><span class="lbl">Duração</span>${range('xfadeTime', 1, 12, 0.5, xfadeSecsOf(pad))}</span>
+          <span class="inline grow"><span class="lbl">${T('Duração', 'Length')}</span>${range('xfadeTime', 1, 12, 0.5, xfadeSecsOf(pad))}</span>
         </div>
-        <label class="field"><span>Início</span>${range('startTime', 0, maxStart, 0.1, pad.startTime)}</label>
+        <label class="field"><span>${T('Início', 'Start')}</span>${range('startTime', 0, maxStart, 0.1, pad.startTime)}</label>
         <div class="field"><span></span><div class="inline">
-          ${G ? '' : '<button type="button" class="btn sm" data-ed="usepos">Usar posição atual</button>'}
+          ${G ? '' : `<button type="button" class="btn sm" data-ed="usepos">${T('Usar posição atual', 'Use current position')}</button>`}
           <button type="button" class="btn sm" data-ed="zero">0:00</button>
-          <label class="inline loop-lbl"><input type="checkbox" name="loop" ${pad.loop && !mixed('loop') ? 'checked' : ''}> Repetir (loop)</label>
+          <label class="inline loop-lbl"><input type="checkbox" name="loop" ${pad.loop && !mixed('loop') ? 'checked' : ''}> ${T('Repetir (loop)', 'Repeat (loop)')}</label>
         </div></div>
         <label class="field"><span>Fade-in</span>${range('fadeIn', 0, 10, 0.5, pad.fadeIn)}</label>
         <label class="field"><span>Fade-out</span>${range('fadeOut', 0, 10, 0.5, pad.fadeOut)}</label>
-        ${G ? `<div class="info-line">${pads.length} pads · ${fmtTotal(pads.reduce((s, p) => s + (p.duration || 0), 0))} de música</div>`
-          : `<div class="info-line">${fmt(pad.duration)}${pad.fileSize ? ` · ${mb(pad.fileSize)}` : ''} · Setlists: ${used.map((s) => esc(s.name)).join(', ')}${sharing ? ` · música partilhada com ${sharing} pad(s)` : ''}</div>`}
+        ${G ? `<div class="info-line">${pads.length} pads · ${fmtTotal(pads.reduce((s, p) => s + (p.duration || 0), 0))} ${T('de música', 'of music')}</div>`
+          : `<div class="info-line">${fmt(pad.duration)}${pad.fileSize ? ` · ${mb(pad.fileSize)}` : ''} · Setlists: ${used.map((s) => esc(s.name)).join(', ')}${sharing ? T(` · música partilhada com ${sharing} pad(s)`, ` · song shared with ${sharing} pad(s)`) : ''}</div>`}
         <div class="row-btns">
           ${G ? '' : `<button type="button" class="btn" data-ed="replace" ${audio.voices.has(pad.id) ? 'disabled' : ''}
-            title="Não disponível enquanto este pad está a tocar">Substituir música…</button>`}
-          <button type="button" class="btn" data-ed="moveto">Mover para setlist…</button>
-          <button type="button" class="btn" data-ed="addto">Copiar para setlist…</button>
+            title="${T('Não disponível enquanto este pad está a tocar', 'Not available while this pad is playing')}">${T('Substituir música…', 'Replace song…')}</button>`}
+          <button type="button" class="btn" data-ed="moveto">${T('Mover para setlist…', 'Move to setlist…')}</button>
+          <button type="button" class="btn" data-ed="addto">${T('Copiar para setlist…', 'Copy to setlist…')}</button>
         </div>
         ${G ? `<div class="row-btns">
-          <button type="button" class="btn danger" data-ed="gremove">Retirar desta setlist</button>
+          <button type="button" class="btn danger" data-ed="gremove">${T('Retirar desta setlist', 'Remove from this setlist')}</button>
         </div>` : `<div class="row-btns">
           <button type="button" class="btn danger" data-ed="remove" ${audio.voices.has(pad.id) ? 'disabled' : ''}
-            title="Não disponível enquanto este pad está a tocar">${inSeveral ? 'Remover desta setlist' : 'Apagar pad'}</button>
+            title="${T('Não disponível enquanto este pad está a tocar', 'Not available while this pad is playing')}">${inSeveral ? T('Remover desta setlist', 'Remove from this setlist') : T('Apagar pad', 'Delete pad')}</button>
           ${inSeveral ? `<button type="button" class="btn danger" data-ed="deleteall" ${audio.voices.has(pad.id) ? 'disabled' : ''}
-            title="Não disponível enquanto este pad está a tocar">Apagar de todas</button>` : ''}
+            title="${T('Não disponível enquanto este pad está a tocar', 'Not available while this pad is playing')}">${T('Apagar de todas', 'Delete from all')}</button>` : ''}
         </div>`}
       </div>
     </form>`;
 
   const form = d.querySelector('form');
   const outputs = () => {
-    const out = (k, txt) => { d.querySelector(`[data-out="${k}"]`).textContent = mixed(k) ? 'vários' : txt; };
+    const out = (k, txt) => { d.querySelector(`[data-out="${k}"]`).textContent = mixed(k) ? T('vários', 'mixed') : txt; };
     out('volume', Math.round(pad.volume * 100) + '%');
-    out('crowdVolume', `médios ${Math.round(crowdEq(pad).mid)} dB`);
+    out('crowdVolume', `${T('médios', 'mids')} ${Math.round(crowdEq(pad).mid)} dB`);
     out('speed', Math.round((pad.speed || 1) * 100) + '%');
     const pt = Number(pad.pitch) || 0;
     out('pitch', pt > 0 ? '+' + pt : String(pt));
@@ -2784,11 +2797,11 @@ function openEditor(padId, ctx, group = null) {
       const grp = d.querySelector(sel);
       if (!grp) continue;
       grp.classList.toggle('locked', locked);
-      grp.title = locked ? (G ? 'Um dos pads está a tocar: pára-o para mudar velocidade e tom' : 'Para mudar a velocidade e o tom, pára primeiro este pad') : '';
+      grp.title = locked ? (G ? T('Um dos pads está a tocar: pára-o para mudar velocidade e tom', 'One of the pads is playing: stop it to change speed and pitch') : T('Para mudar a velocidade e o tom, pára primeiro este pad', 'To change speed and pitch, stop this pad first')) : '';
       grp.querySelectorAll('input, button').forEach((x) => { x.disabled = locked; });
     }
     const rb = d.querySelector('[data-ed="resetfx"]');
-    if (rb) { rb.disabled = locked; rb.title = locked ? 'Pára o pad para repor velocidade e tom' : 'Repor velocidade 100% e tom 0'; }
+    if (rb) { rb.disabled = locked; rb.title = locked ? T('Pára o pad para repor velocidade e tom', 'Stop the pad to reset speed and pitch') : T('Repor velocidade 100% e tom 0', 'Reset speed to 100% and pitch to 0'); }
   };
   // Depois de mudar velocidade/tom, prepara já a nova versão em segundo plano
   let prepT = 0;
@@ -2854,7 +2867,7 @@ function openEditor(padId, ctx, group = null) {
     const s = setlistById(ctx.sid);
     const idx = s ? s.items.findIndex((i) => i.id === ctx.itemId) : -1;
     const stepFx = (kind, delta) => {
-      if (live()) { toast('Para mudar a velocidade e o tom, pára primeiro este pad.'); return; }
+      if (live()) { toast(T('Para mudar a velocidade e o tom, pára primeiro este pad.', 'To change speed and pitch, stop this pad first.')); return; }
       touched.add(kind === 'speed' ? 'speed' : 'pitch');
       if (kind === 'speed') {
         pad.speed = clamp(Math.round((pad.speed || 1) * 100) + delta, 50, 150) / 100;
@@ -2880,7 +2893,7 @@ function openEditor(padId, ctx, group = null) {
         break;
       case 'usepos': {
         const v = live();
-        if (!v) { toast('Toca o pad primeiro.'); return; }
+        if (!v) { toast(T('Toca o pad primeiro.', 'Play the pad first.')); return; }
         pad.startTime = Math.round(voicePos(v) * 10) / 10;
         form.elements.startTime.value = pad.startTime;
         outputs(); save(); render();
@@ -2893,28 +2906,28 @@ function openEditor(padId, ctx, group = null) {
         outputs(); save(); render();
         break;
       case 'replace':
-        if (audio.voices.has(pad.id)) { toast('Para substituir a música, primeiro pára este pad.'); break; }
+        if (audio.voices.has(pad.id)) { toast(T('Para substituir a música, primeiro pára este pad.', 'To replace the song, stop this pad first.')); break; }
         ui.replaceTarget = pad.id;
         $('#replace-input').click();
         break;
       case 'moveto':
-        if (G) { pickSetlist(`Mover ${pads.length} pads para:`, ctx.sid, (t) => { bulkMove(selectedItems(), setlistById(ctx.sid), t); d.close(); }); break; }
-        pickSetlist('Mover para a setlist:', ctx.sid, (t) => { moveItem(ctx.sid, ctx.itemId, t.id); d.close(); });
+        if (G) { pickSetlist(T(`Mover ${pads.length} pads para:`, `Move ${pads.length} pads to:`), ctx.sid, (t) => { bulkMove(selectedItems(), setlistById(ctx.sid), t); d.close(); }); break; }
+        pickSetlist(T('Mover para a setlist:', 'Move to setlist:'), ctx.sid, (t) => { moveItem(ctx.sid, ctx.itemId, t.id); d.close(); });
         break;
       case 'addto':
-        if (G) { pickSetlist(`Copiar ${pads.length} pads para (os mesmos pads — alterações valem em todas):`, ctx.sid, (t) => { bulkCopy(selectedItems(), t); d.close(); }); break; }
-        pickSetlist('Copiar para setlist (o mesmo pad — alterações valem em todas):', ctx.sid, (t) => { addToSetlist(t.id, pad.id); openEditor(pad.id, ctx); });
+        if (G) { pickSetlist(T(`Copiar ${pads.length} pads para (os mesmos pads — alterações valem em todas):`, `Copy ${pads.length} pads to (the same pads — changes apply everywhere):`), ctx.sid, (t) => { bulkCopy(selectedItems(), t); d.close(); }); break; }
+        pickSetlist(T('Copiar para setlist (o mesmo pad — alterações valem em todas):', 'Copy to setlist (the same pad — changes apply everywhere):'), ctx.sid, (t) => { addToSetlist(t.id, pad.id); openEditor(pad.id, ctx); });
         break;
       case 'gremove':
         d.close();
         bulkRemove(selectedItems(), setlistById(ctx.sid));
         break;
       case 'remove':
-        if (audio.voices.has(pad.id)) { toast('Para apagar este pad, primeiro pára a música.'); break; }
+        if (audio.voices.has(pad.id)) { toast(T('Para apagar este pad, primeiro pára a música.', 'To delete this pad, stop the song first.')); break; }
         removeItem(ctx.sid, ctx.itemId).then((ok) => { if (ok) d.close(); });
         break;
       case 'deleteall':
-        if (audio.voices.has(pad.id)) { toast('Para apagar este pad, primeiro pára a música.'); break; }
+        if (audio.voices.has(pad.id)) { toast(T('Para apagar este pad, primeiro pára a música.', 'To delete this pad, stop the song first.')); break; }
         deletePadEverywhere(pad.id).then((ok) => { if (ok) d.close(); });
         break;
     }
@@ -2958,7 +2971,7 @@ function bulkCopy(items, to) {
   }
   ui.selected = new Set();
   save(); render();
-  toast(`${added} pad(s) copiado(s) para “${to.name}”.` + (already ? ` ${already} já lá estava(m).` : ''));
+  toast(T(`${added} pad(s) copiado(s) para “${to.name}”.` + (already ? ` ${already} já lá estava(m).` : ''), `${added} pad(s) copied to “${to.name}”.` + (already ? ` ${already} already there.` : '')));
 }
 
 function bulkMove(items, from, to) {
@@ -2982,19 +2995,19 @@ function bulkMove(items, from, to) {
   }
   ui.selected = new Set();
   save(); render();
-  toast(`${items.length} pad(s) movido(s) para “${to.name}”.` + (already ? ` ${already} já lá estava(m) (não ficou repetido).` : ''));
+  toast(T(`${items.length} pad(s) movido(s) para “${to.name}”.` + (already ? ` ${already} já lá estava(m) (não ficou repetido).` : ''), `${items.length} pad(s) moved to “${to.name}”.` + (already ? ` ${already} already there (not duplicated).` : '')));
 }
 
 /** Retirar da setlist: os que só estão aqui são apagados (com a música, se nada mais a usar). O que toca fica. */
 async function bulkRemove(items, s) {
   const playing = items.filter((it) => audio.voices.has(it.padId));
   const todo = items.filter((it) => !audio.voices.has(it.padId));
-  if (!todo.length) { toast('O pad selecionado está a tocar: para o retirar, pára primeiro a música.'); return; }
+  if (!todo.length) { toast(T('O pad selecionado está a tocar: para o retirar, pára primeiro a música.', 'The selected pad is playing: to remove it, stop the song first.')); return; }
   const lonely = todo.filter((it) => !state.setlists.some((x) => x.items.some((i) => i.padId === it.padId && i.id !== it.id)));
-  let msg = `Retirar ${todo.length} pad(s) de “${s.name}”?`;
-  if (lonely.length) msg += `\n\n${lonely.length} não está(ão) em mais nenhuma setlist e será(ão) apagado(s), com a música se nenhum outro pad a usar.`;
-  if (playing.length) msg += `\n\nO pad que está a tocar fica (pára-o primeiro para o retirar).`;
-  if (!(await askConfirm(msg, 'Retirar', true))) return;
+  let msg = T(`Retirar ${todo.length} pad(s) de “${s.name}”?`, `Remove ${todo.length} pad(s) from “${s.name}”?`);
+  if (lonely.length) msg += T(`\n\n${lonely.length} não está(ão) em mais nenhuma setlist e será(ão) apagado(s), com a música se nenhum outro pad a usar.`, `\n\n${lonely.length} not in any other setlist and will be deleted, with the song if no other pad uses it.`);
+  if (playing.length) msg += T(`\n\nO pad que está a tocar fica (pára-o primeiro para o retirar).`, `\n\nThe playing pad stays (stop it first to remove it).`);
+  if (!(await askConfirm(msg, T('Retirar', 'Remove'), true))) return;
   let freedBytes = 0;
   for (const it of todo) {
     const i = s.items.findIndex((x) => x.id === it.id);
@@ -3010,13 +3023,60 @@ async function bulkRemove(items, s) {
   }
   ui.selected = new Set();
   save(); render();
-  toast(`${todo.length} pad(s) retirado(s).` + (freedBytes ? ` ${mb(freedBytes)} libertados.` : ''));
+  toast(T(`${todo.length} pad(s) retirado(s).` + (freedBytes ? ` ${mb(freedBytes)} libertados.` : ''), `${todo.length} pad(s) removed.` + (freedBytes ? ` ${mb(freedBytes)} freed.` : '')));
 }
 
 /** Separador "Instruções" do ⋯: toques, controlos e gestos. */
 function helpHTML() {
   const sec = (title, rows) => `<div class="set-section">${title}</div>
     <div class="help-list">${rows.map(([k, v]) => `<div class="help-row"><span class="help-k">${k}</span><span class="help-v">${v}</span></div>`).join('')}</div>`;
+  if (LANG === 'en') return [
+    sec('Pads', [
+      ['Tap', 'Plays the song. The one that was playing stops at once.'],
+      ['Tap the playing pad', '<b>Crowd mode</b>: the bass (kick, bass guitar) stays and the mids and highs drop, making room for the audience singing. Tap again to go back to normal.'],
+      ['Tap a paused pad', 'Resumes where it stopped.'],
+      ['Tap during a fade-out', 'Reverts the fade: the volume goes back to where it was and the song carries on.'],
+      ['Tap an amber pad', 'The same song is playing in another setlist: takes you there.'],
+      ['Long press', 'Opens the pad editor (name, colour, volume, Crowd, speed, pitch, auto-play, start, fades…).'],
+      ['Pad with cross-fade', 'Option in the editor (with length). If you play it while another song is playing, it comes in over it with a cross-fade instead of cutting it. With “Auto-start”, it comes in before the previous one ends (ignoring the silence at the end).'],
+      ['Speed and pitch', 'Changed in the editor with the pad stopped; the new version is calculated before playing, in high quality.'],
+      ['Accidental double tap', 'Two taps less than 0.7 s apart count as one.'],
+      ['Pad +', 'Imports songs from the Files app (you can pick several). With “Confirm before importing” (⋯ → Settings), a list shows each song’s full name, all ticked: untick the ones you don’t want and tap Import. On a Mac you can also drag files onto the pad area.'],
+    ]),
+    sec('Pad colours and signs', [
+      ['Green', 'Playing (the light runs around it).'],
+      ['Faded green', 'Playing in Crowd mode.'],
+      ['Orange', 'Fading out.'],
+      ['Red', 'Preparing the song: a moment; with speed or pitch changed, a few seconds (shows the %).'],
+      ['Amber (light only)', 'Copy of the song that is playing somewhere else.'],
+      ['Breathing white', '<b>Up next</b>: will start by itself (auto-play).'],
+      ['Orange + countdown', 'Starts in N s; the pad outline fills (clockwise) until it starts.'],
+      ['▶ on the number', 'It is the next one in the setlist.'],
+      ['PLAYED', 'Already played in this session.'],
+      ['⤨ 4s', 'The pad comes in with a cross-fade (4 s).'],
+    ]),
+    sec('Bottom bar', [
+      ['▶', 'Resumes from pause; if nothing is playing, plays the next one in the setlist.'],
+      ['⏸', 'Pause. Resume at the same point with ▶ or by tapping the pad.'],
+      ['■', 'Stops at once. Does not trigger auto-play.'],
+      ['◣', 'Fade-out. Again during the fade: cuts at once.'],
+      ['◣◢ (orange/green)', 'Cross-fade now to the next song in the setlist (constant power): the current one goes down while the next one comes up. Length: the next pad’s, if it has cross-fade, otherwise 4 s.'],
+      ['Time bar', 'Drag to change the position in the song.'],
+      ['Clock', 'Tap: switches between the current time and the concert duration. The concert starts when a song plays to the end (counting from the start of that song) and ends by itself after 1 h without music. Restart: ⋯ → Settings.'],
+    ]),
+    sec('Top bar', [
+      ['Tabs', 'Setlists, with number of songs and duration. The green light on a tab shows where something is playing.'],
+      ['− ▦ +', 'Pad size.'],
+      ['🔊', 'Master volume.'],
+      ['✎ Edit', 'Edit mode: tap opens the editor; hold and drag reorders pads and tabs. The circle in the corner of each pad selects several: with pads selected, tapping one of them (or “Options…”) opens the same pad editor, applied to all (what differs shows as “mixed”), with move, copy and remove.'],
+      ['⟳ Update', 'Appears when there is a new version (only updates with nothing playing).'],
+    ]),
+    sec('Gestures', [
+      ['Swipe sideways', 'On the pad area: next setlist (finger to the left) or previous (to the right).'],
+      ['Swipe up/down', 'Scrolls through the setlist’s pads.'],
+      ['Hold and drag', 'In Edit mode: moves pads and tabs.'],
+    ]),
+  ].join('');
   return [
     sec('Pads', [
       ['Toque', 'Toca a música. A que estava a tocar pára de imediato.'],
@@ -3082,7 +3142,7 @@ async function openMenu() {
     const est = await navigator.storage?.estimate?.();
     if (est) {
       const gb = (n) => (n / 1073741824).toFixed(2) + ' GB';
-      storage = `${gb(est.usage || 0)} de ${gb(est.quota || 0)}`;
+      storage = `${gb(est.usage || 0)} ${T('de', 'of')} ${gb(est.quota || 0)}`;
     }
   } catch {}
   const row = (label, value) => `<div class="info-row"><span>${label}</span><span>${value}</span></div>`;
@@ -3091,52 +3151,60 @@ async function openMenu() {
     <form method="dialog">
       <div class="dlg-head">
         <div class="set-tabs" role="tablist">
-          <button type="button" role="tab" data-tab="set">Definições</button>
-          <button type="button" role="tab" data-tab="help">Instruções</button>
+          <button type="button" role="tab" data-tab="set">${T('Definições', 'Settings')}</button>
+          <button type="button" role="tab" data-tab="help">${T('Instruções', 'Instructions')}</button>
         </div>
-        <button class="btn" value="close">Fechar</button>
+        <button class="btn" value="close">${T('Fechar', 'Close')}</button>
       </div>
       <div class="dlg-body compact settings help-pane" data-pane="help">${helpHTML()}</div>
       <div class="dlg-body compact settings" data-pane="set">
-        <div class="set-section">Definições</div>
+        <div class="set-section">${T('Definições', 'Settings')}</div>
+        <div class="set-row lang-row">
+          <span class="set-text"><strong>Idioma · Language</strong>
+            <small>${T('Língua dos textos da app. Fica guardada neste aparelho.', 'Language of the app’s texts. Saved on this device.')}</small></span>
+          <div class="set-tabs lang-seg" role="radiogroup" aria-label="Idioma · Language">
+            <button type="button" role="radio" data-lang="pt" class="${LANG === 'pt' ? 'sel' : ''}" aria-checked="${LANG === 'pt'}">Português</button>
+            <button type="button" role="radio" data-lang="en" class="${LANG === 'en' ? 'sel' : ''}" aria-checked="${LANG === 'en'}">English</button>
+          </div>
+        </div>
         <label class="set-toggle">
-          <span class="set-text"><strong>Luz ao ritmo da música</strong>
-            <small>A luz do pad que está a tocar e o halo à volta ficam mais fortes nos momentos intensos.</small></span>
+          <span class="set-text"><strong>${T('Luz ao ritmo da música', 'Light to the beat')}</strong>
+            <small>${T('A luz do pad que está a tocar e o halo à volta ficam mais fortes nos momentos intensos.', 'The light on the playing pad and the glow around it get stronger in the intense moments.')}</small></span>
           <input type="checkbox" name="pulseLight" ${state.pulseLight ? 'checked' : ''}>
         </label>
         <label class="set-toggle">
-          <span class="set-text"><strong>Confirmar antes de importar</strong>
-            <small>Depois de escolheres as músicas, mostra a lista com o nome completo de cada uma, para escolheres as que entram.</small></span>
+          <span class="set-text"><strong>${T('Confirmar antes de importar', 'Confirm before importing')}</strong>
+            <small>${T('Depois de escolheres as músicas, mostra a lista com o nome completo de cada uma, para escolheres as que entram.', 'After you pick the songs, shows the list with each one’s full name, so you can choose which ones go in.')}</small></span>
           <input type="checkbox" name="importConfirm" ${state.importConfirm ? 'checked' : ''}>
         </label>
 
-        <div class="set-section">Ações</div>
+        <div class="set-section">${T('Ações', 'Actions')}</div>
         <div class="set-actions">
           <div class="set-row">
-            <span class="set-text"><strong>Verificar atualizações</strong><small>Tens a v${esc(APP_LABEL)}.</small></span>
-            <button type="button" class="btn" data-set="update">Verificar</button>
+            <span class="set-text"><strong>${T('Verificar atualizações', 'Check for updates')}</strong><small>${T('Tens a', 'You have')} v${esc(APP_LABEL)}.</small></span>
+            <button type="button" class="btn" data-set="update">${T('Verificar', 'Check')}</button>
           </div>
           <div class="set-row">
-            <span class="set-text"><strong>Cor padrão em todos os pads</strong><small>Todos os pads, de todas as setlists, ficam na cor padrão.</small></span>
-            <button type="button" class="btn" data-set="color">Aplicar</button>
+            <span class="set-text"><strong>${T('Cor padrão em todos os pads', 'Default colour on all pads')}</strong><small>${T('Todos os pads, de todas as setlists, ficam na cor padrão.', 'All pads, in every setlist, go back to the default colour.')}</small></span>
+            <button type="button" class="btn" data-set="color">${T('Aplicar', 'Apply')}</button>
           </div>
           <div class="set-row">
-            <span class="set-text"><strong>Limpar marcas “Played”</strong><small>Em todas as setlists.</small></span>
-            <button type="button" class="btn" data-set="played">Limpar</button>
+            <span class="set-text"><strong>${T('Limpar marcas “Played”', 'Clear “Played” marks')}</strong><small>${T('Em todas as setlists.', 'In every setlist.')}</small></span>
+            <button type="button" class="btn" data-set="played">${T('Limpar', 'Clear')}</button>
           </div>
           <div class="set-row">
-            <span class="set-text"><strong>Recomeçar contagem do concerto</strong><small>Volta a começar quando uma música tocar até ao fim.</small></span>
-            <button type="button" class="btn" data-set="concert">Recomeçar</button>
+            <span class="set-text"><strong>${T('Recomeçar contagem do concerto', 'Restart concert timer')}</strong><small>${T('Volta a começar quando uma música tocar até ao fim.', 'Starts again when a song plays to the end.')}</small></span>
+            <button type="button" class="btn" data-set="concert">${T('Recomeçar', 'Restart')}</button>
           </div>
         </div>
 
-        <div class="set-section">Informação</div>
+        <div class="set-section">${T('Informação', 'Information')}</div>
         <div class="set-info">
-          ${row('Versão', 'v' + esc(APP_LABEL))}
-          ${row('Músicas guardadas', `${files.size} · ${mb(total)} · ${state.pads.length} pad(s)`)}
-          ${storage ? row('Espaço usado pelo browser', storage) : ''}
-          ${row('Velocidade e tom', audio.stretchEngine === 'wsola' ? 'método simples (o principal não arrancou)' : audio.stretchEngine ? 'Signalsmith Stretch (alta qualidade)' : 'Signalsmith Stretch (ainda não usado)')}
-          ${row('Desde que a app abriu', `tocadas ${dg.plays} · esperaram pela preparação ${dg.waited} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0} · prontas em memória ${ready}`)}
+          ${row(T('Versão', 'Version'), 'v' + esc(APP_LABEL))}
+          ${row(T('Músicas guardadas', 'Saved songs'), `${files.size} · ${mb(total)} · ${state.pads.length} pad(s)`)}
+          ${storage ? row(T('Espaço usado pelo browser', 'Space used by the browser'), storage) : ''}
+          ${row(T('Velocidade e tom', 'Speed and pitch'), audio.stretchEngine === 'wsola' ? T('método simples (o principal não arrancou)', 'simple method (the main one did not start)') : audio.stretchEngine ? T('Signalsmith Stretch (alta qualidade)', 'Signalsmith Stretch (high quality)') : T('Signalsmith Stretch (ainda não usado)', 'Signalsmith Stretch (not used yet)'))}
+          ${row(T('Desde que a app abriu', 'Since the app opened'), T(`tocadas ${dg.plays} · esperaram pela preparação ${dg.waited} · interrupções ${dg.interrupted} · motor reiniciado ${dg.rebuilds || 0} · prontas em memória ${ready}`, `played ${dg.plays} · waited for preparation ${dg.waited} · interruptions ${dg.interrupted} · engine restarted ${dg.rebuilds || 0} · ready in memory ${ready}`))}
         </div>
 
         <div class="sheet-footer">Palco v${esc(APP_LABEL)} · Designed and Developed by ${esc(AUTHOR)}</div>
@@ -3165,23 +3233,64 @@ async function openMenu() {
     if (e.target === d) { d.close(); return; } // toque fora da janela: fecha
     const tb = e.target.closest('[data-tab]');
     if (tb) { showTab(tb.dataset.tab); return; }
+    const lb = e.target.closest('[data-lang]');
+    if (lb) { if (lb.dataset.lang !== LANG) { setLanguage(lb.dataset.lang); openMenu(); } return; }
     const b = e.target.closest('[data-set]');
     if (!b) return;
     switch (b.dataset.set) {
       case 'update': checkForUpdate(true); break; // o resultado aparece por cima; as Definições ficam abertas
       case 'color':
         state.pads.forEach((p) => { p.color = DEFAULT_COLOR; });
-        save(); render(); toast('Todos os pads na cor padrão.');
+        save(); render(); toast(T('Todos os pads na cor padrão.', 'All pads back to the default colour.'));
         break;
       case 'played':
-        state.played = []; save(); render(); toast('Marcas “Played” limpas em todas as setlists.');
+        state.played = []; save(); render(); toast(T('Marcas “Played” limpas em todas as setlists.', '“Played” marks cleared in every setlist.'));
         break;
       case 'concert':
         resetConcert();
         break;
     }
   };
-  d.showModal();
+  if (!d.open) d.showModal(); // ao mudar de idioma, a janela é redesenhada já aberta
+}
+
+/** Muda o idioma da app (sem recarregar: o que está a tocar continua). Guardado no aparelho. */
+function setLanguage(lang) {
+  if (!LANGS.includes(lang)) return;
+  LANG = lang;
+  try { localStorage.setItem('palco-lang', lang); } catch {}
+  applyStaticTexts();
+  if (!$('#btn-update').hidden) showUpdateButton();
+  render();
+}
+
+/** Textos fixos do index.html (barra de cima, barra de baixo, botões). */
+function applyStaticTexts() {
+  document.documentElement.lang = T('pt-PT', 'en');
+  const set = (sel, attrs) => {
+    const el = $(sel);
+    if (!el) return;
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'text') el.textContent = v; else el.setAttribute(k, v);
+    }
+  };
+  set('.edit-badge', { text: T('✎ MODO EDIÇÃO', '✎ EDIT MODE') });
+  set('.sizer', { title: T('Tamanho dos pads', 'Pad size') });
+  set('#size-minus', { 'aria-label': T('Pads mais pequenos', 'Smaller pads') });
+  set('#size-plus', { 'aria-label': T('Pads maiores', 'Bigger pads') });
+  set('label.vol', { title: T('Volume geral', 'Master volume') });
+  set('#btn-reorder', { title: T('Modo Editar: toque edita, arrastar muda a ordem', 'Edit mode: tap edits, drag changes the order') });
+  set('#btn-menu', { title: T('Mais opções', 'More options') });
+  set('.transport', { 'aria-label': T('Reprodução', 'Playback') });
+  set('#t-play', { title: T('Tocar / retomar (toca o próximo da setlist)', 'Play / resume (plays the next one in the setlist)'), 'aria-label': T('Tocar', 'Play') });
+  set('#t-pause', { title: T('Pausa / retomar', 'Pause / resume'), 'aria-label': T('Pausa', 'Pause') });
+  set('#t-stop', { title: T('Parar já', 'Stop now'), 'aria-label': T('Parar', 'Stop') });
+  set('#t-fade', { title: T('Fade out. Repetir = corte imediato.', 'Fade out. Again = cut at once.') });
+  set('#t-xfade', { title: T('Cross-fade para a próxima música', 'Cross-fade to the next song') });
+  set('#tl', { 'aria-label': T('Posição na música', 'Position in the song') });
+  set('#clock', { 'aria-label': T('Hora atual', 'Current time') });
+  const ub = $('#btn-update');
+  if (ub && ub.hidden) { ub.textContent = T('⟳ Atualizar', '⟳ Update'); ub.title = T('Há uma versão nova da app', 'There is a new version of the app'); }
 }
 
 // =====================================================================
@@ -3307,7 +3416,7 @@ function wire() {
     if (ui.selected && ui.selected.size) {
       // Com seleção, os toques são para o grupo: só um pad selecionado abre as opções conjuntas
       if (ui.selected.has(id)) openBulkMenu();
-      else toast('Há pads selecionados: toca num deles (ou em “Opções”) para as ações em grupo, ou no círculo para juntar este.', 3500);
+      else toast(T('Há pads selecionados: toca num deles (ou em “Opções”) para as ações em grupo, ou no círculo para juntar este.', 'Some pads are selected: tap one of them (or “Options”) for group actions, or the circle to add this one.'), 3500);
       return;
     }
     openEditor(el.dataset.pad, { sid: ui.view, itemId: id });
@@ -3318,7 +3427,7 @@ function wire() {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     if (['rename-setlist', 'clear-setlist', 'delete-setlist'].includes(b.dataset.act) && setlistBusy(ui.view)) {
-      toast('Não disponível enquanto está a tocar uma música desta setlist.');
+      toast(T('Não disponível enquanto está a tocar uma música desta setlist.', 'Not available while a song from this setlist is playing.'));
       return;
     }
     switch (b.dataset.act) {
@@ -3328,7 +3437,7 @@ function wire() {
       case 'clear-setlist': clearSetlist(ui.view); break;
       case 'rename-setlist': {
         const s = currentSetlist();
-        askText('Nome da setlist:', s.name).then((name) => {
+        askText(T('Nome da setlist:', 'Setlist name:'), s.name).then((name) => {
           if (name) { s.name = name; save(); render(); }
         });
         break;
@@ -3395,7 +3504,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Versão publicada no servidor (lida do sw.js, sem cache). */
 async function serverVersion() {
   const resp = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
-  if (!resp.ok) throw new Error('servidor respondeu ' + resp.status);
+  if (!resp.ok) throw new Error(T('servidor respondeu ', 'server answered ') + resp.status);
   const text = await resp.text();
   const m = text.match(/palco-v(\d+)/);
   const l = text.match(/LABEL:\s*([\d.]+)/);
@@ -3430,23 +3539,30 @@ async function showUpdateButton() {
   if (label) serverLabel = label;
   const was = !b.hidden;
   b.innerHTML = label
-    ? `<span class="upd-full">⟳ Atualizar para v${esc(label)}</span><span class="upd-short">⟳ v${esc(label)}</span>`
-    : '⟳ Atualizar';
-  b.title = label ? `Versão nova disponível: v${label} (tens a v${APP_LABEL})` : 'Há uma versão nova da app';
+    ? `<span class="upd-full">${T('⟳ Atualizar para', '⟳ Update to')} v${esc(label)}</span><span class="upd-short">⟳ v${esc(label)}</span>`
+    : T('⟳ Atualizar', '⟳ Update');
+  b.title = label ? T(`Versão nova disponível: v${label} (tens a v${APP_LABEL})`, `New version available: v${label} (you have v${APP_LABEL})`) : T('Há uma versão nova da app', 'There is a new version of the app');
   b.hidden = false;
   if (!was) {
-    toast(label ? `Nova versão do Palco disponível: v${label} (tens a v${APP_LABEL}). Toca em “Atualizar” quando quiseres.`
-      : 'Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 6000);
+    toast(label ? T(`Nova versão do Palco disponível: v${label} (tens a v${APP_LABEL}). Toca em “Atualizar” quando quiseres.`, `New Palco version available: v${label} (you have v${APP_LABEL}). Tap “Update” whenever you like.`)
+      : T('Há uma nova versão do Palco. Toca em “Atualizar” quando quiseres.', 'There is a new Palco version. Tap “Update” whenever you like.'), 6000);
   }
 }
 
 /** Só atualiza quando não está nada a tocar (o utilizador volta a tocar em Atualizar). */
 function doUpdate() {
   if (currentVoice()) {
-    toast('Não é possível atualizar com uma música a tocar. Quando nada estiver a tocar, toca de novo em “Atualizar”.', 6000);
+    toast(T('Não é possível atualizar com uma música a tocar. Quando nada estiver a tocar, toca de novo em “Atualizar”.', 'Can’t update while a song is playing. When nothing is playing, tap “Update” again.'), 6000);
     return;
   }
   location.reload();
+}
+
+/** Janela "versão pronta" com o botão para atualizar já. */
+function showReadySheet() {
+  const v = serverLabel ? 'v' + serverLabel : null;
+  showSheet(T(`Versão ${v || 'nova'} pronta (tens a v${APP_LABEL}).`, `${v ? 'Version ' + v : 'New version'} ready (you have v${APP_LABEL}).`),
+    [{ label: T(`⟳ Atualizar para ${v || 'a versão nova'}`, `⟳ Update to ${v || 'the new version'}`), fn: doUpdate, primary: true }]);
 }
 
 let checking = false;
@@ -3461,23 +3577,23 @@ async function checkForUpdate(manual) {
     // Já descarregada antes (ex.: numa abertura anterior) mas ainda não em uso?
     if ((await newestCachedVersion()) > APP_VERSION) {
       await showUpdateButton();
-      if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: `⟳ Atualizar para ${serverLabel ? 'v' + serverLabel : 'a versão nova'}`, fn: doUpdate, primary: true }]);
+      if (manual) showReadySheet();
       return;
     }
-    if (!navigator.onLine) { if (manual) toast('Sem ligação à internet: não é possível verificar.'); return; }
-    if (manual) toast('A verificar…', 10000);
+    if (!navigator.onLine) { if (manual) toast(T('Sem ligação à internet: não é possível verificar.', 'No internet connection: can’t check.')); return; }
+    if (manual) toast(T('A verificar…', 'Checking…'), 10000);
     const sv = await serverVersion();
     if (!sv || sv <= APP_VERSION) {
-      if (manual) toast(`Já tens a versão mais recente (v${APP_LABEL}).`);
+      if (manual) toast(T(`Já tens a versão mais recente (v${APP_LABEL}).`, `You already have the latest version (v${APP_LABEL}).`));
       return;
     }
-    if (manual) toast(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} disponível. A descarregar…`, 20000);
+    if (manual) toast(T(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} disponível. A descarregar…`, `${serverLabel ? 'Version v' + serverLabel : 'New version'} available. Downloading…`), 20000);
     if (swReg) await swReg.update().catch(() => {});
     for (let i = 0; i < 40 && (await newestCachedVersion()) < sv; i++) await sleep(500);
     await showUpdateButton();
-    if (manual) showSheet(`Versão ${serverLabel ? 'v' + serverLabel : 'nova'} pronta (tens a v${APP_LABEL}).`, [{ label: `⟳ Atualizar para ${serverLabel ? 'v' + serverLabel : 'a versão nova'}`, fn: doUpdate, primary: true }]);
+    if (manual) showReadySheet();
   } catch (e) {
-    if (manual) toast('Não foi possível verificar: ' + e.message, 5000);
+    if (manual) toast(T('Não foi possível verificar: ', 'Could not check: ') + e.message, 5000);
   } finally {
     checking = false;
   }
@@ -3492,8 +3608,9 @@ async function init() {
     cleanupOrphans().catch(() => {});
   } catch (e) {
     normalize();
-    toast('Erro na base de dados: ' + e.message, 5000);
+    toast(T('Erro na base de dados: ', 'Database error: ') + e.message, 5000);
   }
+  applyStaticTexts();
   wire();
   render();
   $('#app-version').textContent = 'v' + APP_LABEL;

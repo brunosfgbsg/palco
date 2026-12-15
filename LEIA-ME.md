@@ -169,3 +169,9 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   são apagados (pergunta antes). A seleção limpa-se ao sair do modo Editar ou ao mudar de setlist. Arrastar continua
   a mudar um pad de cada vez.
 
+
+## Idioma: Português / English (v1.3.0)
+- ⋯ → **Definições** → **Idioma · Language**: escolhe **Português** ou **English**. Toda a app muda logo (barras,
+  pads, editor, avisos, Definições e Instruções), sem recarregar: o que está a tocar continua.
+- A escolha fica guardada **neste aparelho** (cada iPad/iPhone/Mac tem a sua). Por omissão, português.
+- Os nomes das músicas e das setlists não são traduzidos (são do utilizador).

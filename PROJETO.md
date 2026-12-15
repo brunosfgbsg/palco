@@ -20,6 +20,10 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
 ## 2. Convenções de trabalho
 
 - **Língua:** português de Portugal (nunca do Brasil), na app, nos textos e nas conversas.
+- **Idioma da app (v1.3.0):** PT/EN escolhido no ⋯ → Definições, guardado em `localStorage` `palco-lang` (omissão `pt`).
+  **Todo o texto visível novo** escreve-se nas duas línguas no próprio sítio: `T('texto PT', 'text EN')`.
+  Textos fixos do `index.html` (títulos/aria-label) ficam em PT no HTML e são trocados em `applyStaticTexts()`.
+  As Instruções têm duas versões em `helpHTML()` (EN primeiro, PT depois) — atualizar as duas.
 - **Versões:** `APP_LABEL` visível no formato **X.Y.Z, cada número de 0 a 9** (1.2.9 → 1.3.0; 1.9.9 → 2.0.0).
   v1.0 = primeira versão para uso ao vivo. Internamente há um número de *build* (`APP_VERSION` em app.js =
   `palco-vNN` em sw.js) que sobe sempre +1 — é ele que faz o iPad detetar a atualização.
@@ -58,7 +62,7 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
 - IndexedDB `blobs`: `fileId → { type, data: ArrayBuffer, name }` (a cópia de cada música).
 - IndexedDB `kv`: `'library' → { pads, setlists, masterVolume, padSizeIdx, pulseLight, importConfirm, … }`.
 - `sessionStorage`: marcas Played. `localStorage`: separador aberto, vista do relógio (`palco-clock`),
-  concerto (`palco-concert`).
+  concerto (`palco-concert`), idioma (`palco-lang`).
 - Pads partilhados: o mesmo pad pode estar em várias setlists (alterações valem em todas); reimportar a mesma
   música (nome+tamanho) reutiliza o pad/cópia.
 

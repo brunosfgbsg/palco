@@ -1104,3 +1104,9 @@ dialog > form > .imp-bar, dialog > form > .imp-foot { flex: none; }
 /* Aviso (toast) como "popover": aparece por cima das janelas abertas */
 #toast[popover] { inset: auto; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); margin: 0; color: var(--text); overflow: visible; width: max-content; }
 #toast[popover]:not(:popover-open) { display: none; }
+
+/* Idioma (Definições): escolha Português / English, no estilo dos separadores da janela */
+.lang-row { margin-bottom: 8px; }
+.lang-seg { flex: none; }
+.lang-seg button { padding: 7px 12px; }
+@media (max-width: 600px) { .lang-row { flex-wrap: wrap; } }
