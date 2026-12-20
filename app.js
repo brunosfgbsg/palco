@@ -10,8 +10,8 @@
 
 // ---------- Constantes ----------
 
-const APP_VERSION = 87;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
-const APP_LABEL = '1.3.0';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
+const APP_VERSION = 88;        // n.º interno: aumentar junto com CACHE em sw.js a cada versão publicada
+const APP_LABEL = '1.3.1';      // versão visível: cada número vai de 0 a 9 (1.0.9 → 1.1.0 … 1.9.9 → 2.0.0)
 
 const COLORS = {
   red: '#e5484d', orange: '#f76b15', yellow: '#d39b0b', green: '#30a46c', teal: '#12a594',
@@ -2560,6 +2560,65 @@ function setupReorder(root, selector, idKey, onDone, onTap, opts = {}) {
 // Durante um arrasto por toque, impedir o scroll da página.
 document.addEventListener('touchmove', (e) => { if (ui.dragging) e.preventDefault(); }, { passive: false });
 
+/*
+ * v1.3.1 — Sem zoom e sem scroll onde não faz sentido.
+ * - Pinça (iPad/iPhone e trackpad do Mac no Safari), Ctrl+roda (Chrome) e
+ *   Cmd/Ctrl + / − / 0 não ampliam a app.
+ * - Um deslize só faz scroll se começar numa zona que tem mesmo conteúdo a mais nessa direção
+ *   (grelha de pads, separadores, conteúdo de uma janela). Em tudo o resto (barras, fundo,
+ *   grelha que já cabe no ecrã) o ecrã não se mexe nem faz o "elástico" do iOS.
+ *   O deslize lateral para mudar de setlist continua a funcionar (é feito pela própria app).
+ */
+(function lockZoomAndScroll() {
+  const stop = (e) => { if (e.cancelable) e.preventDefault(); };
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, stop, { passive: false });
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) stop(e); }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && ['+', '=', '-', '_', '0'].includes(e.key)) stop(e);
+  });
+  // (o duplo toque não amplia graças ao touch-action em styles.css; não se bloqueiam toques aqui
+  //  para nunca perder um segundo toque rápido, p. ex. ◣ repetido = corte imediato)
+
+  // Pode este elemento (ou um antepassado) fazer scroll nesta direção?
+  const scrollable = (el, axis, delta) => {
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      if (el.matches('input[type=range]')) return true; // os cursores tratam do próprio deslize
+      const cs = getComputedStyle(el);
+      const ov = axis === 'y' ? cs.overflowY : cs.overflowX;
+      if (ov !== 'auto' && ov !== 'scroll') continue;
+      if (axis === 'y') {
+        if (el.scrollHeight <= el.clientHeight + 1) continue;
+        if (delta > 0 && el.scrollTop <= 0) return false;                                       // já no topo
+        if (delta < 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return false;  // já no fim
+        return true;
+      }
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      if (delta > 0 && el.scrollLeft <= 0) return false;
+      if (delta < 0 && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1) return false;
+      return true;
+    }
+    return false;
+  };
+
+  let t0 = null; // { x, y, target, ok }
+  document.addEventListener('touchstart', (e) => {
+    t0 = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, target: e.target, ok: null } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 1) { stop(e); return; }                // dois dedos: nunca ampliar
+    if (!t0) return;
+    const t = e.touches[0];
+    const dx = t.clientX - t0.x, dy = t.clientY - t0.y;
+    if (t0.ok === null) {
+      if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+      const axis = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
+      // deslize lateral na grelha de pads = mudar de setlist (a app trata; o browser não mexe)
+      t0.ok = scrollable(t0.target, axis, axis === 'y' ? dy : dx);
+    }
+    if (!t0.ok) stop(e);
+  }, { passive: false });
+})();
+
 function toggleReorder() {
   ui.reorder = !ui.reorder;
   ui.selected = new Set();
@@ -3073,7 +3132,8 @@ function helpHTML() {
     ]),
     sec('Gestures', [
       ['Swipe sideways', 'On the pad area: next setlist (finger to the left) or previous (to the right).'],
-      ['Swipe up/down', 'Scrolls through the setlist’s pads.'],
+      ['Swipe up/down', 'Scrolls through the setlist’s pads (only when they don’t all fit on the screen).'],
+      ['Zoom', 'Turned off: pinching or double-tapping doesn’t zoom the app. The top and bottom bars don’t move.'],
       ['Hold and drag', 'In Edit mode: moves pads and tabs.'],
     ]),
   ].join('');
@@ -3120,7 +3180,8 @@ function helpHTML() {
     ]),
     sec('Gestos', [
       ['Deslizar para o lado', 'Na zona dos pads: setlist seguinte (dedo para a esquerda) ou anterior (para a direita).'],
-      ['Deslizar para cima/baixo', 'Percorre os pads da setlist.'],
+      ['Deslizar para cima/baixo', 'Percorre os pads da setlist (só quando não cabem todos no ecrã).'],
+      ['Zoom', 'Desligado: a pinça e o duplo toque não ampliam a app. As barras de cima e de baixo não se mexem.'],
       ['Manter e arrastar', 'No modo Editar: muda pads e separadores de lugar.'],
     ]),
   ].join('');

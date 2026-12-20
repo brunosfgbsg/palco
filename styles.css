@@ -1110,3 +1110,17 @@ dialog > form > .imp-bar, dialog > form > .imp-foot { flex: none; }
 .lang-seg { flex: none; }
 .lang-seg button { padding: 7px 12px; }
 @media (max-width: 600px) { .lang-row { flex-wrap: wrap; } }
+
+/* v1.3.1 — Sem zoom e sem "elástico": o ecrã principal não se mexe nem amplia.
+   Só fazem scroll as zonas com conteúdo a mais: a grelha de pads (vertical), os separadores
+   (horizontal) e o conteúdo das janelas. O resto (barras de cima e de baixo) fica parado.
+   O gesto de pinça e o duplo toque são bloqueados também em app.js (o Safari ignora o
+   "user-scalable=no" da meta viewport). */
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.topbar, .transport { touch-action: none; overscroll-behavior: none; }
+.topbar .tabs { touch-action: pan-x; overscroll-behavior: contain; }
+.topbar button, .transport button, .clock { touch-action: manipulation; }
+input[type=range] { touch-action: none; }
+main { overscroll-behavior: none; }
+dialog { overscroll-behavior: contain; touch-action: pan-x pan-y; }
+dialog .dlg-body, .imp-list { overscroll-behavior: contain; }

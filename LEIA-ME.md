@@ -175,3 +175,12 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
   pads, editor, avisos, Definições e Instruções), sem recarregar: o que está a tocar continua.
 - A escolha fica guardada **neste aparelho** (cada iPad/iPhone/Mac tem a sua). Por omissão, português.
 - Os nomes das músicas e das setlists não são traduzidos (são do utilizador).
+
+## Sem zoom e sem scroll fora do sítio (v1.3.1)
+- A app **não amplia**: pinça com dois dedos, duplo toque, pinça no trackpad do Mac, Ctrl/Cmd + roda e Cmd/Ctrl + / − / 0
+  não fazem nada.
+- O ecrã principal **não se mexe** nem faz o "elástico" do iOS: as barras de cima e de baixo ficam paradas, e puxar a
+  grelha para baixo no topo (ou para cima no fim) não arrasta nada.
+- Só faz scroll onde há conteúdo a mais: a **grelha de pads** (quando não cabem todos), os **separadores** das setlists
+  (para o lado) e o **conteúdo das janelas** (editor, Definições, Instruções, importar). Os cursores (volume, barra de
+  tempo, editor) funcionam como antes, tal como o deslize lateral para mudar de setlist.
