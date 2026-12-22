@@ -140,10 +140,14 @@ No Mac: Chrome (menu ⋮ → Transmitir, guardar e partilhar → Instalar págin
 ## Duração do concerto (v1.2.3)
 - **Toque no relógio** alterna entre **Hora atual** e **Duração concerto** (etiqueta pequena por cima; a duração
   aparece num azul suave). Mesmo formato: HH:MM:SS.
-- O concerto começa quando uma música (qualquer uma) **toca até ao fim** — fim natural, fade-out ou cross-fade
-  (o ■ não conta) — e a contagem parte da hora em que essa música começou. Até lá, com música a tocar: “a calcular”.
-- Termina sozinho ao fim de **1 h sem música a tocar**. Para recomeçar: ⋯ → Definições → “Recomeçar contagem do
-  concerto” (volta a esperar que uma música toque até ao fim). Resiste a recarregar a app.
+- O concerto começa ao fim de **8 min de música tocada** (v1.3.2), somando todas as músicas, tenham ou não chegado ao
+  fim. Pausas e silêncios não somam. A duração conta desde a hora em que começou a primeira música dessa soma.
+  Até lá, com música a tocar: “a calcular”.
+- Termina sozinho ao fim de **1 h sem música a tocar** (a soma dos 8 min também volta a zero). Para recomeçar:
+  ⋯ → Definições → “Recomeçar contagem do concerto” (volta a esperar por 8 min de música).
+- **Fechar a app recomeça a contagem** (a soma dos 8 min e o concerto em curso), tal como limpa as marcas Played.
+  Bloquear o iPad, mudar de app ou tocar em “Atualizar” não recomeça. Se for o próprio iPad a fechar a Palco em
+  segundo plano, a contagem também recomeça (a app não consegue distinguir os dois casos).
 
 ## Confirmar antes de importar (v1.2.4)
 - Opção em ⋯ → Definições (ligada por omissão). Depois de escolheres as músicas (podes escolher várias de uma vez),

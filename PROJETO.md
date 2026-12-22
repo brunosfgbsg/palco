@@ -61,8 +61,8 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
 ### Armazenamento
 - IndexedDB `blobs`: `fileId → { type, data: ArrayBuffer, name }` (a cópia de cada música).
 - IndexedDB `kv`: `'library' → { pads, setlists, masterVolume, padSizeIdx, pulseLight, importConfirm, … }`.
-- `sessionStorage`: marcas Played. `localStorage`: separador aberto, vista do relógio (`palco-clock`),
-  concerto (`palco-concert`), idioma (`palco-lang`).
+- `sessionStorage`: marcas Played, concerto (`palco-concert`, desde a v1.3.2: fechar a app recomeça). `localStorage`: separador aberto, vista do relógio (`palco-clock`),
+  idioma (`palco-lang`).
 - Pads partilhados: o mesmo pad pode estar em várias setlists (alterações valem em todas); reimportar a mesma
   música (nome+tamanho) reutiliza o pad/cópia.
 
@@ -90,8 +90,10 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
 - **Cross-fade** (potência constante sen/cos, sem sincronizar ritmo): botão ◣◢ na barra (para o próximo da
   setlist) e opção por pad (entra por cima; com auto-play entra antes do fim real, ignorando o silêncio final).
 - **Relógio** (barra de baixo, grande): toque alterna **Hora atual** / **Duração concerto** (mesmo formato
-  HH:MM:SS). O concerto começa quando uma música toca até ao fim (natural, fade ou cross-fade; ■ não conta),
-  contando desde o início dessa música; termina após 1 h sem música; recomeçar no ⋯.
+  HH:MM:SS). O concerto começa ao fim de 8 min de música tocada (v1.3.2), somando músicas terminadas ou não
+  (pausas não somam; `concertTick()`), contando desde o início da primeira música da soma; termina após 1 h sem
+  música, que também põe a soma a zero; recomeçar no ⋯ ou ao fechar a app
+  (a PWA não distingue o fecho pelo utilizador do fecho pelo iPadOS).
 - **Setlists:** separadores com nº de músicas e duração total; deslizar o dedo na zona dos pads muda de setlist
   (a página segue o dedo); reordenar no modo Editar.
 - **Modo Editar:** toque abre o editor do pad; manter e arrastar reordena; **círculo** seleciona vários (laranja);
