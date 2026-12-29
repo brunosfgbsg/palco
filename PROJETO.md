@@ -60,7 +60,7 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
 
 ### Armazenamento
 - IndexedDB `blobs`: `fileId → { type, data: ArrayBuffer, name }` (a cópia de cada música).
-- IndexedDB `kv`: `'library' → { pads, setlists, masterVolume, padSizeIdx, pulseLight, importConfirm, … }`.
+- IndexedDB `kv`: `'library' → { pads, setlists, masterVolume, padSizeIdx, pulseLight, importConfirm, boostDb, version, … }`.
 - `sessionStorage`: marcas Played, concerto (`palco-concert`, desde a v1.3.2: fechar a app recomeça). `localStorage`: separador aberto, vista do relógio (`palco-clock`),
   idioma (`palco-lang`).
 - Pads partilhados: o mesmo pad pode estar em várias setlists (alterações valem em todas); reimportar a mesma
@@ -74,6 +74,9 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
   Uma música não preparada demora < 0,5 s (pad **vermelho** "A preparar N%").
 - Cadeia por saída (pool de 3): fonte → entrada → **2 filtros highshelf** (modo Público) → ganho do pad → master →
   analyser → destino.
+- **Ganho (v1.3.3):** geral (`state.boostDb`, ⋯ → Definições) e por pad (`pad.gainDb`, no editor), ambos 0 a +6 dB de 1 em 1,
+  omissão 0; somam-se. Entre o analyser e o destino há dois caminhos (`buildBoost()`/`routeBoost()`): direto (sem ganho
+  nenhum, som intacto) ou ganho → limitador (−1 dB) → curva suave que nunca passa de 1.
 - **Velocidade e tom são pré-calculados** (Signalsmith Stretch, offline, no worker) e só mudam **com o pad parado**.
   Chave da cache: `fileId|velocidade|meios-tons`. Pads a 100%/0 não são processados.
 - Pausa = parar a fonte e guardar a posição; retomar = nova fonte na posição exata com entrada de 80 ms.
@@ -101,12 +104,15 @@ as decisões tomadas (e porquê), as convenções e a forma de publicar. **Ler a
   os valores diferem), com mover/copiar/retirar.
 - **Importação:** pad +; com "Confirmar antes de importar" (⋯, ligado por omissão) aparece a lista com nomes
   completos, todos marcados; nada é guardado antes de "Importar".
-- **⋯ Definições:** separadores Definições/Instruções (abre sempre em Definições); opções (luz ao ritmo da música,
+- **⋯ Definições:** separadores Definições/Instruções (abre sempre em Definições); opções (idioma, ganho extra, luz ao ritmo da música,
   confirmar importação), ações (verificar atualizações, cor padrão, limpar Played, recomeçar concerto),
   informação. Só fecha em "Fechar" ou tocando fora.
 - **Atualizações:** botão verde "⟳ Atualizar para vX" quando há versão nova; só atualiza com nada a tocar.
 
 ### Layout
+- **Tamanho dos pads (v1.3.3):** 7 níveis, 2^(n/3) com n de −3 a 3 (`PAD_SIZES`); botões com desenhos de pads, separados do
+  volume. `state.version` 4: o índice antigo (8 níveis) é convertido uma vez em `loadLibrary()`. Abaixo do padrão, as
+  etiquetas do pad ficam numa só linha (`.pads-xs`).
 - Faixas por largura: ≤ 600 px (iPhone vertical, compacto); 601–1000 px **e altura ≤ 500 px** (telemóvel deitado);
   o resto (todos os iPads, incluindo o mini nas duas orientações, e o Mac) = layout completo com relógio de 66 px.
 - A barra de baixo **nunca cresce** em altura; nomes dos pads encolhem (até 65%, mín. 12 px) para caberem inteiros.

@@ -879,7 +879,7 @@ main { overflow-x: hidden; }
 /* ---------- Nome completo no pad ----------
    O pad tem altura fixa; o nome usa todo o espaço livre por cima da linha de baixo
    (tempo, etiquetas) e a letra encolhe o necessário (ver fitNames em app.js). */
-.pad, .pad-add { height: max(64px, calc(118px * var(--ps))); min-height: 0; }
+.pad, .pad-add { height: calc(118px * var(--ps)); min-height: 0; }
 .pad .pad-top { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .pad .pad-name {
   display: block;
@@ -1124,3 +1124,28 @@ input[type=range] { touch-action: none; }
 main { overscroll-behavior: none; }
 dialog { overscroll-behavior: contain; touch-action: pan-x pan-y; }
 dialog .dlg-body, .imp-list { overscroll-behavior: contain; }
+
+/* Tamanho dos pads (v1.3.3): um só botão duplo com desenhos de pads (pequeno − / grande +),
+   separado do volume, para o − e o + não parecerem do volume */
+.sizer { gap: 0; border: 1px solid var(--line); border-radius: 10px; background: #26262e; overflow: hidden; margin-right: 6px; }
+.sizer .btn.sz { border: 0; border-radius: 0; background: transparent; display: grid; place-items: center; min-width: 44px; padding: 6px 8px; }
+.sizer .btn.sz + .btn.sz { border-left: 1px solid var(--line); }
+.sz-ic { width: 30px; height: 24px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.vol { padding-left: 12px; border-left: 1px solid var(--line); }
+.help-sz { display: inline-flex; gap: 8px; }
+@media (max-width: 600px) {
+  .sizer { margin-right: 0; }
+  .sizer .btn.sz { min-width: 40px; padding: 6px 5px; }
+  .vol { padding-left: 6px; }
+}
+/* Barra do Ganho extra nas Definições */
+.set-range { flex: 0 1 260px; display: flex; align-items: center; gap: 10px; }
+.set-range input { flex: 1; min-width: 0; }
+.set-range output { width: 48px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .set-range { flex: 1 1 100%; } }
+/* Pads abaixo do padrão (3 níveis): etiquetas e tempo numa só linha, para o nome ter sempre lugar */
+.pads-xs .pad { gap: 2px; padding: 6px; }
+.pads-xs .pad .pad-meta { flex-wrap: nowrap; gap: 3px; margin-bottom: 2px; font-size: 10px; line-height: 13px; overflow: hidden; }
+.pads-xs .pad .pad-meta > * { font-size: 9px; line-height: 13px; padding: 0 3px; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.pads-xs .pad .pad-meta .time { font-size: 11px; padding: 0; flex: none; }
+.pads-xs .pad .bar { height: 3px; }
